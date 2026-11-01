@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat Test</title>
+</head>
+<body>
+  <p id="status">Connecting...</p>
+  <input id="text" placeholder="Type a message">
+  <button onclick="send()">Send</button>
+  <div id="log"></div>
+
+  <script>
+    // Connect back to the same machine that served this page
+    const ws = new WebSocket('ws://' + location.host);
+
+    ws.onopen = () => {
+        document.getElementById('status').textContent = 'Connected';
+
+    };
+    ws.onclose = () => {
+        document.getElementById('status').textContent = 'Disconnected';
+
+    }
+
+    ws.onmessage = (e) => {
+      const p = document.createElement('p');
+      p.textContent = e.data;
+      document.getElementById('log').appendChild(p);
+    };
+
+    function send() {
+      const input = document.getElementById('text');
+      ws.send(input.value);
+      input.value = '';
+    }
+  </script>
+</body>
+</html>
