@@ -1,88 +1,55 @@
+// server.js - entry point: one port, serves the page (HTTP), the accounts (HTTP), the metrics page,
+// the chat over WebSocket (protocol 1) and the chat over HTTP POST + Server-Sent Events (protocol 2).
+//   static.js   serves public/              protocol.js  shared protocol core (join, chat, delivery)
+//   ws.js       protocol 1: WebSocket       sse.js       protocol 2: POST /send + GET /events
+//   auth.js     register / login / token    db.js        SQLite: accounts, messages, groups
+//   messages.js message log + privacy rule  users.js     who is online on which devices
+//   stats.js    live metrics (/stats)       config.js    tunable numbers
 const http = require('http');
-const fs = require('fs');
-const path = require('path');
 const { WebSocketServer } = require('ws');
+const cfg = require('./config');
+const { serveStatic } = require('./static');
+const { reply } = require('./httpjson');
+const db = require('./db');
+const auth = require('./auth');
+const stats = require('./stats');
+const core = require('./protocol');
+const ws = require('./ws');
+const sse = require('./sse');
 
-// ---- Message storage (in memory) ----
-const messages = [];   // every chat and system message, in order
-let nextSeq = 1;       // sequence number for the next message
-
-// 1) HTTP server: sends index.html to any browser that opens the link
+// 1) HTTP server: the API endpoints, otherwise the client files
 const server = http.createServer((req, res) => {
-  fs.readFile(path.join(__dirname, 'index.html'), (err, data) => {
-    if (err) { res.writeHead(500); return res.end('Error loading page'); }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    res.end(data);
-  });
+  const path = req.url.split('?')[0];
+  if (path === '/events') return sse.handleEvents(req, res);
+  if (path === '/send') return sse.handleSend(req, res);
+  if (path === '/register') return auth.handleRegister(req, res);
+  if (path === '/login') return auth.handleLogin(req, res);
+  if (path === '/logout') return auth.handleLogout(req, res);
+  if (path === '/me') return auth.handleMe(req, res);
+  if (path === '/stats.json') {   // what the /stats page polls once a second
+    return reply(res, 200, { ...stats.snapshot(), registeredUsers: db.countUsers(), clients: core.connectionList() });
+  }
+  if (path === '/stats') req.url = '/stats.html';
+  serveStatic(req, res);
 });
 
 // 2) WebSocket server: shares the same port as the HTTP server
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: cfg.MAX_PAYLOAD });
+ws.attach(wss);
 
-// Send a JSON object to every open client.
-// onlySynced = true skips clients that haven't received their history yet.
-function broadcast(obj, onlySynced = false) {
-  const text = JSON.stringify(obj);
-  wss.clients.forEach(c => {
-    if (c.readyState !== c.OPEN) return;
-    if (onlySynced && !c.synced) return;
-    c.send(text);
-  });
+// A clear message instead of a stack trace when an old copy of the server is still running.
+// (the ws library re-emits the HTTP server's errors on the WebSocket server, so listen on both)
+function onListenError(err) {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`Port ${cfg.PORT} is already in use: close the other copy of the server first.`);
+    process.exit(1);
+  }
+  throw err;
 }
+server.on('error', onListenError);
+wss.on('error', onListenError);
 
-// Give a message a sequence number, save it, and send it to synced clients
-function storeAndBroadcast(type, text, from = null) {
-  const msg = { type, seq: nextSeq++, from, text, ts: Date.now() };
-  messages.push(msg);
-  broadcast(msg, true);
-  return msg;
-}
-
-wss.on('connection', (socket, req) => {
-  console.log('Client connected from', req.socket.remoteAddress);
-  socket.synced = false;    // true once this client has its history
-  socket.username = null;   // set when the client sends 'join'
-
-  socket.on('message', (raw) => {
-    let data;
-    try {
-      data = JSON.parse(raw.toString());
-    } catch {
-      console.log('Ignored invalid message:', raw.toString());
-      return;
-    }
-
-    // First message from every client: who they are + last message they have
-    if (data.type === 'join') {
-      const name = String(data.name || '').trim().slice(0, 20) || 'Anonymous';
-      socket.username = name;
-
-      // Send everything this client missed
-      const missed = messages.filter(m => m.seq > (data.lastSeq || 0));
-      socket.send(JSON.stringify({ type: 'history', messages: missed }));
-      socket.synced = true;
-      console.log(`${name} joined, sent ${missed.length} missed message(s)`);
-
-      storeAndBroadcast('system', `${name} joined`);
-    }
-
-    // A chat message (only accepted after the client has joined)
-    else if (data.type === 'chat') {
-      if (!socket.username) return;
-      const text = String(data.text || '').trim();
-      if (!text) return;   // ignore empty messages
-      const msg = storeAndBroadcast('chat', text, socket.username);
-      console.log('Stored and broadcast:', msg);
-    }
-  });
-
-  socket.on('close', () => {
-    console.log(`${socket.username || 'Unknown client'} disconnected`);
-    if (socket.username) storeAndBroadcast('system', `${socket.username} left`);
-  });
-
-  // Without this, one client's error would crash the whole server
-  socket.on('error', (err) => console.log('Socket error:', err.message));
+server.listen(cfg.PORT, () => {
+  console.log('Server running on port ' + cfg.PORT);
+  console.log('Metrics page: http://localhost:' + cfg.PORT + '/stats');
 });
-
-server.listen(3000, () => console.log('Server running on port 3000'));
