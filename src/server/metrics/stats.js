@@ -1,7 +1,7 @@
 // stats.js - real-time server metrics. Other files call the small functions below when something
-// happens; the /stats page (public/stats.html) asks for snapshot() once a second via GET /stats.json.
+// happens; the /stats page (client/stats.html) asks for snapshot() once a second via GET /stats.json.
 // Everything is counted in memory, nothing here touches the database.
-const cfg = require('./config');
+const cfg = require('../config');
 
 const startedAt = Date.now();
 const emptyKind = () => ({ active: 0, total: 0, msgsIn: 0, bytesIn: 0, bytesOut: 0 });

@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
-const cfg = require('./config');
+const cfg = require('../config');
 
 fs.mkdirSync(path.dirname(cfg.DB_FILE), { recursive: true });
 const db = new DatabaseSync(cfg.DB_FILE);

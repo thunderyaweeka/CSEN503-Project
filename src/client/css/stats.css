@@ -13,6 +13,8 @@ header {
   padding: 14px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
 }
 h1 { font-size: 1.2em; }
+.brand { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.brand-logo { width: 28px; height: 28px; display: block; }
 h2 { font-size: 0.95em; margin-bottom: 8px; }
 .muted { color: var(--muted); font-weight: 400; }
 main { max-width: 980px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 20px; }

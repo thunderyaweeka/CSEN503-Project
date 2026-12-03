@@ -1,6 +1,6 @@
 // groups.js - named groups with a member list, stored in the database (db.js).
 // A group message carries `group: <id>` and is visible only to the group's members.
-const db = require('./db');
+const db = require('../storage/db');
 
 const MAX_NAME = 30;      // longest group name (characters)
 const MAX_MEMBERS = 30;   // most people in one group

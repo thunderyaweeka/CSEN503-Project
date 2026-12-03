@@ -1,21 +1,21 @@
 // server.js - entry point: one port, serves the page (HTTP), the accounts (HTTP), the metrics page,
 // the chat over WebSocket (protocol 1) and the chat over HTTP POST + Server-Sent Events (protocol 2).
-//   static.js   serves public/              protocol.js  shared protocol core (join, chat, delivery)
-//   ws.js       protocol 1: WebSocket       sse.js       protocol 2: POST /send + GET /events
-//   auth.js     register / login / token    db.js        SQLite: accounts, messages, groups
-//   messages.js message log + privacy rule  users.js     who is online on which devices
-//   stats.js    live metrics (/stats)       config.js    tunable numbers
+//   server/protocols/  protocol.js (shared core), ws.js (protocol 1), sse.js (protocol 2)
+//   server/accounts/   auth.js (register / login / token), users.js (who is online)
+//   server/chat/       messages.js (message log + privacy rule), groups.js (group chat)
+//   server/storage/    db.js (SQLite)        server/metrics/  stats.js (live metrics, /stats)
+//   server/http/       static.js (serves client/), httpjson.js     server/config.js  tunable numbers
 const http = require('http');
 const { WebSocketServer } = require('ws');
-const cfg = require('./config');
-const { serveStatic } = require('./static');
-const { reply } = require('./httpjson');
-const db = require('./db');
-const auth = require('./auth');
-const stats = require('./stats');
-const core = require('./protocol');
-const ws = require('./ws');
-const sse = require('./sse');
+const cfg = require('./server/config');
+const { serveStatic } = require('./server/http/static');
+const { reply } = require('./server/http/httpjson');
+const db = require('./server/storage/db');
+const auth = require('./server/accounts/auth');
+const stats = require('./server/metrics/stats');
+const core = require('./server/protocols/protocol');
+const ws = require('./server/protocols/ws');
+const sse = require('./server/protocols/sse');
 
 // 1) HTTP server: the API endpoints, otherwise the client files
 const server = http.createServer((req, res) => {

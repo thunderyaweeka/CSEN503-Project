@@ -1,12 +1,14 @@
-// static.js - the HTTP half of the server: it only hands out the client files in public/.
+// static.js - the HTTP half of the server: it only hands out the client files in src/client/.
 const fs = require('fs');
 const path = require('path');
 
-const PUBLIC_DIR = path.join(__dirname, 'public');
+const PUBLIC_DIR = path.join(__dirname, '..', '..', 'client');   // src/client: everything the browser downloads
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css':  'text/css; charset=utf-8',
   '.js':   'text/javascript; charset=utf-8',
+  '.svg':  'image/svg+xml',   // the Yapp logo
+  '.png':  'image/png',       // the home-screen icon
 };
 
 function serveStatic(req, res) {
@@ -18,7 +20,7 @@ function serveStatic(req, res) {
   const file = path.join(PUBLIC_DIR, urlPath);
   const type = TYPES[path.extname(file)];
 
-  // Only files inside public/ and only known types (blocks ../ tricks and e.g. config.js)
+  // Only files inside client/ and only known types (blocks ../ tricks and e.g. config.js)
   if (!type || !file.startsWith(PUBLIC_DIR + path.sep)) {
     res.writeHead(404); return res.end('Not found');
   }

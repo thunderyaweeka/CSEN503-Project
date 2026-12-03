@@ -1,5 +1,5 @@
 // panel.js - side drawer and the people / chats list
-// (classic script: shares globals with the other files in public/js; load order is set in index.html)
+// (classic script: shares globals with the other files in client/js; load order is set in index.html)
 
 // ---------- Side panel ----------
 const drawer = document.getElementById('drawer');

@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-  <title>Chat</title>
+  <title>Yapp</title>
+  <link rel="icon" href="img/yapp-logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/yapp-icon-180.png">
 
   <!-- Pixel font for the Minecraft theme (falls back to Courier if there's no internet) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -26,6 +28,7 @@
   <!-- Login / register popup (shown only if there is no saved login) -->
   <div class="overlay" id="authOverlay">
     <form class="card" id="authForm">
+      <div class="brand brand-big"><img src="img/yapp-logo.svg" alt="" class="brand-logo">Yapp</div>
       <h2 id="authTitle">Welcome 👋</h2>
       <p id="authHint">Log in to see your messages on any device.</p>
       <input type="text" id="authName" placeholder="Username" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false">
@@ -82,7 +85,7 @@
     <div id="log"></div>
 
     <form class="composer" id="composer">
-      <input type="text" id="text" placeholder="Message everyone..." autocomplete="off">
+      <textarea id="text" rows="1" placeholder="Message everyone..." autocomplete="off"></textarea>
       <button class="send" id="sendBtn" type="submit" disabled>➤</button>
     </form>
   </div>
@@ -91,7 +94,7 @@
   <div class="backdrop" id="backdrop"></div>
   <aside class="drawer" id="drawer" aria-label="Chats and people">
     <div class="drawer-head">
-      <h2>Chats</h2>
+      <h2 class="brand"><img src="img/yapp-logo.svg" alt="" class="brand-logo">Yapp</h2>
       <button class="close-btn" id="closeDrawer" aria-label="Close">✕</button>
     </div>
     <div class="me-devices" id="meDevices"></div>

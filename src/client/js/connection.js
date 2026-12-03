@@ -1,5 +1,5 @@
 // connection.js - the two protocols on the client, reconnect, heartbeat, outbox + ACK, status text
-// (classic script: shares globals with the other files in public/js; load order is set in index.html)
+// (classic script: shares globals with the other files in client/js; load order is set in index.html)
 //
 // Protocol 1 'ws':  one WebSocket carries everything (join, chat, ping up; history, chat, ack... down).
 // Protocol 2 'sse': EventSource GET /events carries everything DOWN (opening it is the join);
@@ -100,6 +100,10 @@ function switchTransport() {
   clearInterval(hbTimer);
   connect();
 }
+
+// Network back (e.g. airplane mode turned off): the old connection is almost certainly dead,
+// so reconnect right away; join + lastSeq then brings the missed messages without a refresh.
+window.addEventListener('online', () => { if (conn) handleClosed(conn); });
 
 // Every 10 s check the link: WebSocket also sends a ping; SSE relies on the server's keep-alive events.
 // If the server has said nothing for 25 s, the link is dead.

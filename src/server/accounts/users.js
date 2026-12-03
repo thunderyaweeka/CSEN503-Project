@@ -1,7 +1,7 @@
 // users.js - who has an account, and who is online right now on how many devices.
 // The account (db.js) is the identity: every device logged in as the same name is the same person.
 // Here we only track the live part: name -> the set of that person's open connections.
-const db = require('./db');
+const db = require('../storage/db');
 
 const online = new Map();   // name -> Set of open connections
 

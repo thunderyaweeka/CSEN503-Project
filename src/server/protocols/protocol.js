@@ -6,11 +6,11 @@
 //
 // A "client" here is any object with: send(text), readyState, OPEN, username, synced.
 // A WebSocket is one; sse.js builds a small object that looks like one.
-const cfg = require('./config');
-const messages = require('./messages');
-const users = require('./users');
-const groups = require('./groups');
-const stats = require('./stats');
+const cfg = require('../config');
+const messages = require('../chat/messages');
+const users = require('../accounts/users');
+const groups = require('../chat/groups');
+const stats = require('../metrics/stats');
 
 const clients = new Set();   // every connected client, whatever transport it uses
 

@@ -1,5 +1,5 @@
 // state.js - shared client state and constants
-// (classic script: shares globals with the other files in public/js; load order is set in index.html)
+// (classic script: shares globals with the other files in client/js; load order is set in index.html)
 
 const log = document.getElementById('log');
 const sendBtn = document.getElementById('sendBtn');

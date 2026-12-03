@@ -1,6 +1,6 @@
 // messages.js - the message log. Messages live in the SQLite database (db.js), so they survive a
 // server restart and every device of an account can load the full history.
-const db = require('./db');
+const db = require('../storage/db');
 const groups = require('./groups');
 
 // Who is allowed to see a message?

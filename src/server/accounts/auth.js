@@ -6,9 +6,9 @@
 // Passwords are never stored: only scrypt(password, random salt). A login hands out a random token that
 // the browser keeps; every later request (WebSocket join, GET /events, POST /send) proves identity with it.
 const crypto = require('crypto');
-const cfg = require('./config');
-const db = require('./db');
-const { reply, readJson } = require('./httpjson');
+const cfg = require('../config');
+const db = require('../storage/db');
+const { reply, readJson } = require('../http/httpjson');
 
 const NAME_RE = /^[\p{L}\p{N}_.-]{2,20}$/u;   // letters, digits, _ . -  (2-20 chars): no spaces or tricks
 

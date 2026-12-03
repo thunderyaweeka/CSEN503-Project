@@ -1,10 +1,10 @@
 // ws.js - Protocol 1: custom JSON over WebSocket.
 // One two-way connection per client. Frames: join, chat, group_create, ping (client -> server);
 // history, chat, system, users, groups, ack, nack, group_created, group_error, auth_error, pong (server -> client).
-const cfg = require('./config');
+const cfg = require('../config');
 const core = require('./protocol');
-const auth = require('./auth');
-const stats = require('./stats');
+const auth = require('../accounts/auth');
+const stats = require('../metrics/stats');
 
 function onMessage(socket, raw) {
   stats.bytesIn('ws', raw.length);
@@ -53,7 +53,7 @@ function attach(wss) {
     socket.on('error', (err) => console.log('Socket error:', err.message));
   });
 
-  // Heartbeat: ping everyone every 10 s; a client that never answered the previous ping is dead
+  // Heartbeat: ping everyone every 5 s (cfg.HEARTBEAT_MS); a client that never answered the previous ping is dead
   // (e.g. phone lost Wi-Fi silently), so close it now instead of waiting for TCP to notice.
   setInterval(() => {
     wss.clients.forEach(c => {

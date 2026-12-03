@@ -3,12 +3,12 @@ const path = require('path');
 
 module.exports = {
   PORT: Number(process.env.PORT) || 3000,
-  HEARTBEAT_MS: 10000,        // how often we ping every client
+  HEARTBEAT_MS: 5000,         // how often we ping every client (a dead phone is dropped within 5-10 s)
   MAX_TEXT: 2000,             // longest chat message we accept (characters)
   MAX_PAYLOAD: 16 * 1024,     // largest WebSocket frame / HTTP body we accept (bytes)
 
   // Database: one SQLite file (CHAT_DB lets the tests use a throw-away file)
-  DB_FILE: process.env.CHAT_DB || path.join(__dirname, 'data', 'chat.db'),
+  DB_FILE: process.env.CHAT_DB || path.join(__dirname, '..', 'data', 'chat.db'),
 
   // Accounts
   MIN_PASSWORD: 6,            // shortest password we accept (characters)

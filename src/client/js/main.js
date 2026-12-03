@@ -1,5 +1,5 @@
 // main.js - theme picker, username, sending, startup (loaded LAST)
-// (classic script: shares globals with the other files in public/js; load order is set in index.html)
+// (classic script: shares globals with the other files in client/js; load order is set in index.html)
 
 // ---------- Theme picker ----------
 const themeSelect = document.getElementById('themeSelect');
@@ -95,7 +95,26 @@ document.getElementById('composer').addEventListener('submit', (e) => {
   appendPending(item);
   transmit(item);
   input.value = '';
+  fitComposer();
   input.focus();
+});
+
+// The message box grows with its text (up to about 6 lines, then it scrolls)
+const composerInput = document.getElementById('text');
+function fitComposer() {
+  composerInput.style.height = 'auto';
+  composerInput.style.height = composerInput.scrollHeight + 'px';
+}
+composerInput.addEventListener('input', fitComposer);
+
+// Enter: on a computer Enter sends and Shift+Enter starts a new line;
+// on a phone (touch screen) Enter starts a new line and the ➤ button sends.
+const touchScreen = matchMedia('(pointer: coarse)').matches;
+composerInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !touchScreen && !e.isComposing) {
+    e.preventDefault();
+    document.getElementById('composer').requestSubmit();
+  }
 });
 
 // ---------- Startup: runs last, after every const above (drawer etc.) exists ----------

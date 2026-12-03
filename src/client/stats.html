@@ -3,12 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Server stats</title>
+  <title>Yapp · Server stats</title>
+  <link rel="icon" href="img/yapp-logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/yapp-icon-180.png">
   <link rel="stylesheet" href="css/stats.css">
 </head>
 <body>
   <header>
-    <h1>📊 Server stats</h1>
+    <h1 class="brand"><img src="img/yapp-logo.svg" alt="" class="brand-logo">Yapp <span class="muted">· Server stats</span></h1>
     <div class="live"><span class="dot" id="dot"></span><span id="liveText">Connecting...</span></div>
   </header>
 
@@ -55,7 +57,7 @@
     </section>
 
     <p class="note">Processing time = how long the server needs from receiving a message to having stored it and sent it on.
-      WebSocket RTT = the server's heartbeat ping and the browser's pong over the real Wi-Fi link (measured every 10 s per WebSocket client).
+      WebSocket RTT = the server's heartbeat ping and the browser's pong over the real Wi-Fi link (measured every 5 s per WebSocket client).
       Bytes count the JSON payload (SSE counts its <code>data:</code> frames) and not TCP/IP headers.</p>
   </main>
 

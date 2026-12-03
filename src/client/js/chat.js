@@ -1,5 +1,5 @@
 // chat.js - conversations: receiving, switching chats, drawing messages
-// (classic script: shares globals with the other files in public/js; load order is set in index.html)
+// (classic script: shares globals with the other files in client/js; load order is set in index.html)
 
 // ---------- Receiving: file each message into its conversation ----------
 function receive(msg) {
@@ -106,6 +106,7 @@ function appendMessage(msg) {
     name.style.color = colorFor(msg.from);
 
     const text = document.createElement('div');
+    text.className = 'msg-text';   // CSS keeps its line breaks, tabs and repeated spaces exactly as typed
     text.textContent = msg.text;
 
     const time = document.createElement('div');

@@ -7,12 +7,12 @@
 //                                      The HTTP response IS the reply (ACK / NACK / group_created).
 // Differences from the WebSocket protocol: two separate channels, strictly request/response upstream,
 // text-only downstream, and the browser's EventSource has no way to send data on the stream.
-const cfg = require('./config');
+const cfg = require('../config');
 const core = require('./protocol');
-const users = require('./users');
-const auth = require('./auth');
-const stats = require('./stats');
-const { reply, readJson } = require('./httpjson');
+const users = require('../accounts/users');
+const auth = require('../accounts/auth');
+const stats = require('../metrics/stats');
+const { reply, readJson } = require('../http/httpjson');
 
 // Turn one JSON text into an SSE frame. `id:` = seq, so the browser could resume with Last-Event-ID.
 function frame(text) {

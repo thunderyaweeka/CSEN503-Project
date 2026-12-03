@@ -80,7 +80,7 @@
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
-  input, button, select { font: inherit; }
+  input, button, select, textarea { font: inherit; }
 
   body {
     font-family: var(--font);
@@ -236,6 +236,21 @@
   input[type="text"]:focus, input[type="password"]:focus { border-color: var(--accent); }
   [data-theme="minecraft"] input[type="text"], [data-theme="minecraft"] input[type="password"] { background: #000000; }
   [data-theme="minecraft"] input[type="text"]:focus, [data-theme="minecraft"] input[type="password"]:focus { border-color: #a0a0a0; }
+
+  /* The message box is a textarea so a message can have several lines */
+  #text {
+    flex: 1; min-width: 0;
+    padding: 12px 16px;
+    border-radius: 22px;
+    border: var(--border-w) solid var(--border);
+    background: var(--bg); color: var(--text);
+    outline: none; resize: none;
+    line-height: 1.35; max-height: 8.5em; overflow-y: auto;
+  }
+  #text:focus { border-color: var(--accent); }
+  [data-theme="minecraft"] #text { background: #000000; border-radius: 0; }
+  .composer { align-items: flex-end; }
+  .msg-text { white-space: pre-wrap; }   /* show newlines / tabs / spaces exactly as typed */
 
   .send {
     width: 46px; height: 46px; flex-shrink: 0;
@@ -419,6 +434,14 @@
 
 /* ---------- Login / register + stats link ---------- */
 #authForm input { flex: none; }   /* the composer rule makes inputs grow; in the card they keep their height */
+
+/* ---------- Yapp brand: logo + name (login card, side panel) ---------- */
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: -0.02em; }
+.brand-logo { width: 28px; height: 28px; display: block; }
+.brand-big { flex-direction: column; gap: 6px; font-size: 1.8em; color: var(--accent); margin-bottom: 4px; }
+.brand-big .brand-logo { width: 72px; height: 72px; filter: drop-shadow(0 4px 10px rgba(91, 91, 247, 0.35)); }
+[data-theme="minecraft"] .brand-big { color: var(--text); }
+
 #authToggle { align-self: center; color: var(--muted); }
 .stats-link {
   display: block; margin: 0 16px 8px; padding: 8px 12px; text-align: center; text-decoration: none;
