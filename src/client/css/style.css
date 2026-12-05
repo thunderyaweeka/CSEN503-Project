@@ -1,442 +1,492 @@
-/* Chat UI styles. Every colour/shape is a CSS variable, so a theme is just a block of variables. */
-  /* =========================================================
-     THEMES: every color/shape the UI uses is a variable here.
-     Switching theme = switching which block of variables applies.
-     ========================================================= */
+/* Chat UI styles. Every colour/shape is a CSS variable, so a theme is just a block of variables.
+   LAYOUT: a messaging app that fills the whole window.
+     - wide screens (800px and up): chat list on the left, open chat on the right (like WhatsApp Web)
+     - phones: the chat list fills the screen; opening a chat slides the conversation over it, ‹ goes back */
 
-  /* Shared defaults (used by light + dark) */
-  :root {
-    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    --font-size: 15px;
-    --r-big: 18px;      /* bubble corners */
-    --r-small: 4px;     /* bubble "tail" corner */
-    --r-pill: 999px;    /* inputs, buttons, system notices */
-    --r-logo: 12px;
-    --r-avatar: 50%;
-    --border-w: 1px;
-    --bevel: none;      /* 3D block edges (Minecraft only) */
-    --text-shadow: none;
-    --bg-image: none;
-    --bg-size: auto;
-  }
+/* =========================================================
+   THEMES: every color/shape the UI uses is a variable here.
+   Switching theme = switching which block of variables applies.
+   ========================================================= */
 
-  [data-theme="light"] {
-    --bg: #f3f4fa;
-    --header: #ffffff;
-    --panel: #ffffff;
-    --text: #1d1f2b;
-    --muted: #8a8fa3;
-    --accent: #5b5bf7;
-    --accent-text: #ffffff;
-    --bubble: #ffffff;
-    --bubble-text: #1d1f2b;
-    --border: #e5e7f0;
-    --shadow: 0 1px 2px rgba(20, 20, 50, 0.08);
-    --system-text: #8a8fa3;
-  }
-
-  [data-theme="dark"] {
-    --bg: #0f1117;
-    --header: #171a23;
-    --panel: #171a23;
-    --text: #e9eaf0;
-    --muted: #7d8296;
-    --accent: #6c6cff;
-    --accent-text: #ffffff;
-    --bubble: #222634;
-    --bubble-text: #e9eaf0;
-    --border: #272b38;
-    --shadow: none;
-    --system-text: #7d8296;
-  }
-
-  [data-theme="minecraft"] {
-    --font: "Press Start 2P", "Courier New", monospace;
-    --font-size: 11px;
-    --r-big: 0; --r-small: 0; --r-pill: 0; --r-logo: 0; --r-avatar: 0;
-    --border-w: 3px;
-    --bevel: inset -3px -3px 0 rgba(0, 0, 0, 0.35), inset 3px 3px 0 rgba(255, 255, 255, 0.2);
-    --text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
-
-    /* Dirt-style pixel checkerboard background */
-    --bg: #6b4a2b;
-    --bg-image: repeating-conic-gradient(#6b4a2b 0% 25%, #5c3f24 0% 50%);
-    --bg-size: 16px 16px;
-
-    --header: #5d9b3a;        /* grass green */
-    --panel: #3a3a3a;         /* dark stone */
-    --text: #ffffff;
-    --muted: #d0d0d0;
-    --accent: #5d9b3a;
-    --accent-text: #ffffff;
-    --bubble: #7f7f7f;        /* stone grey */
-    --bubble-text: #ffffff;
-    --border: #1b1b1b;
-    --shadow: none;
-    --system-text: #ffff55;   /* yellow notice text */
-  }
-
-  /* ========================================================= */
-
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; }
-  input, button, select, textarea { font: inherit; }
-
-  body {
-    font-family: var(--font);
-    font-size: var(--font-size);
-    background-color: var(--bg);
-    background-image: var(--bg-image);
-    background-size: var(--bg-size);
-    color: var(--text);
-    text-shadow: var(--text-shadow);
-    display: flex;
-    justify-content: center;
-    transition: background-color 0.2s, color 0.2s;
-  }
-
-  /* ---------- Layout: header / messages / input bar ---------- */
-  .app {
-    width: 100%;
-    max-width: 720px;
-    height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    border-left: var(--border-w) solid var(--border);
-    border-right: var(--border-w) solid var(--border);
-  }
-
-  header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 16px;
-    background: var(--header);
-    border-bottom: var(--border-w) solid var(--border);
-    box-shadow: var(--bevel);
-  }
-  .logo {
-    width: 40px; height: 40px;
-    border-radius: var(--r-logo);
-    background: var(--accent);
-    display: grid; place-items: center;
-    font-size: 18px;
-    border: var(--border-w) solid var(--border);
-    box-shadow: var(--bevel);
-  }
-  .title { flex: 1; min-width: 0; }
-  .title h1 { font-size: 1.1em; font-weight: 650; }
-  .status {
-    font-size: 0.8em; color: var(--muted);
-    display: flex; align-items: center; gap: 6px; margin-top: 4px;
-  }
-  [data-theme="minecraft"] .status { color: #ffffff; }
-  .dot { width: 8px; height: 8px; border-radius: var(--r-avatar); background: #f5a524; }
-  .dot.online { background: #22c55e; }
-  .dot.offline { background: #ef4444; }
-
-  .me {
-    font-size: 0.85em;
-    text-align: right;
-    display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
-  }
-  .controls { display: flex; gap: 8px; align-items: center; }
-  .logo, .users-btn { flex-shrink: 0; }   /* never squash the round icons */
-
-  /* Phones: the header gets two rows so nothing overlaps.
-     Row 1: chat icon, chat name + connection status, people button.
-     Row 2: who you are, theme, protocol, log out. */
-  @media (max-width: 600px) {
-    header { flex-wrap: wrap; row-gap: 10px; padding: 12px; }
-    .users-btn { order: 2; }
-    .me {
-      order: 3; flex-basis: 100%;
-      flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center;
-      padding-top: 10px; border-top: var(--border-w) solid var(--border);
-    }
-    .controls { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-  }
-  .link {
-    background: none; border: none; color: inherit;
-    text-decoration: underline; cursor: pointer; padding: 0;
-    font-size: 0.9em; text-shadow: inherit;
-  }
-  select {
-    padding: 4px 6px;
-    border-radius: 8px;
-    border: var(--border-w) solid var(--border);
-    background: var(--panel);
-    color: var(--text);
-    font-size: 0.9em;
-    cursor: pointer;
-  }
-  [data-theme="minecraft"] select { border-radius: 0; }
-
-  /* ---------- Messages ---------- */
-  #log {
-    flex: 1;
-    overflow-y: auto;
-    padding: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .row { display: flex; gap: 8px; align-items: flex-end; max-width: 80%; }
-  .row.mine { align-self: flex-end; flex-direction: row-reverse; }
-
-  .avatar {
-    width: 32px; height: 32px;
-    border-radius: var(--r-avatar);
-    color: #fff; font-size: 0.85em; font-weight: 600;
-    display: grid; place-items: center; flex-shrink: 0;
-    border: var(--border-w) solid var(--border);
-    box-shadow: var(--bevel);
-  }
-  .mine .avatar { display: none; }
-
-  .bubble {
-    background: var(--bubble);
-    color: var(--bubble-text);
-    border: var(--border-w) solid var(--border);
-    box-shadow: var(--shadow), var(--bevel);
-    padding: 8px 12px;
-    border-radius: var(--r-big) var(--r-big) var(--r-big) var(--r-small);
-    overflow-wrap: anywhere;
-    line-height: 1.45;
-  }
-  [data-theme="light"] .bubble { box-shadow: var(--shadow); }
-  [data-theme="dark"] .bubble  { box-shadow: none; }
-
-  .mine .bubble {
-    background: var(--accent);
-    color: var(--accent-text);
-    border-radius: var(--r-big) var(--r-big) var(--r-small) var(--r-big);
-  }
-  [data-theme="light"] .mine .bubble,
-  [data-theme="dark"] .mine .bubble { border-color: transparent; }
-
-  .name { font-size: 0.8em; font-weight: 650; margin-bottom: 3px; }
-  .mine .name { display: none; }
-  .time { font-size: 0.7em; opacity: 0.7; margin-top: 4px; text-align: right; }
-
-  .system {
-    align-self: center;
-    font-size: 0.8em;
-    color: var(--system-text);
-    background: var(--panel);
-    border: var(--border-w) solid var(--border);
-    padding: 5px 12px;
-    border-radius: var(--r-pill);
-    margin: 4px 0;
-  }
-  [data-theme="minecraft"] .system { background: rgba(0, 0, 0, 0.55); }
-
-  /* ---------- Input bar ---------- */
-  .composer {
-    display: flex; gap: 8px;
-    padding: 12px;
-    background: var(--panel);
-    border-top: var(--border-w) solid var(--border);
-  }
-  input[type="text"], input[type="password"] {
-    flex: 1;
-    min-width: 0;
-    padding: 12px 16px;
-    border-radius: var(--r-pill);
-    border: var(--border-w) solid var(--border);
-    background: var(--bg);
-    color: var(--text);
-    outline: none;
-  }
-  input[type="text"]:focus, input[type="password"]:focus { border-color: var(--accent); }
-  [data-theme="minecraft"] input[type="text"], [data-theme="minecraft"] input[type="password"] { background: #000000; }
-  [data-theme="minecraft"] input[type="text"]:focus, [data-theme="minecraft"] input[type="password"]:focus { border-color: #a0a0a0; }
-
-  /* The message box is a textarea so a message can have several lines */
-  #text {
-    flex: 1; min-width: 0;
-    padding: 12px 16px;
-    border-radius: 22px;
-    border: var(--border-w) solid var(--border);
-    background: var(--bg); color: var(--text);
-    outline: none; resize: none;
-    line-height: 1.35; max-height: 8.5em; overflow-y: auto;
-  }
-  #text:focus { border-color: var(--accent); }
-  [data-theme="minecraft"] #text { background: #000000; border-radius: 0; }
-  .composer { align-items: flex-end; }
-  .msg-text { white-space: pre-wrap; }   /* show newlines / tabs / spaces exactly as typed */
-
-  .send {
-    width: 46px; height: 46px; flex-shrink: 0;
-    border: var(--border-w) solid var(--border);
-    border-radius: var(--r-pill);
-    background: var(--accent); color: var(--accent-text);
-    font-size: 18px; cursor: pointer;
-    box-shadow: var(--bevel);
-  }
-  [data-theme="light"] .send, [data-theme="dark"] .send { border-color: transparent; }
-  .send:disabled { opacity: 0.4; cursor: default; }
-
-  /* ---------- Name popup ---------- */
-  .overlay {
-    position: fixed; inset: 0;
-    background: rgba(10, 12, 20, 0.6);
-    display: grid; place-items: center;
-    padding: 16px;
-    z-index: 10;
-  }
-  .overlay.hidden { display: none; }
-  .card {
-    background: var(--panel);
-    width: 100%; max-width: 360px;
-    padding: 24px;
-    border-radius: calc(var(--r-big) + 2px);
-    border: var(--border-w) solid var(--border);
-    box-shadow: var(--bevel);
-    display: flex; flex-direction: column; gap: 14px;
-  }
-  .card h2 { font-size: 1.3em; }
-  .card p { color: var(--muted); font-size: 0.9em; line-height: 1.5; }
-  .primary {
-    padding: 12px;
-    border: var(--border-w) solid var(--border);
-    border-radius: var(--r-pill);
-    background: var(--accent); color: var(--accent-text);
-    font-weight: 600; cursor: pointer;
-    box-shadow: var(--bevel);
-    text-shadow: inherit;
-  }
-  [data-theme="light"] .primary, [data-theme="dark"] .primary { border-color: transparent; }
-
-  /* ---------- Users button (header) ---------- */
-  .users-btn {
-    position: relative;
-    width: 40px; height: 40px; flex-shrink: 0;
-    border: var(--border-w) solid var(--border);
-    border-radius: var(--r-logo);
-    background: var(--panel); color: var(--text);
-    font-size: 18px; cursor: pointer;
-    box-shadow: var(--bevel);
-  }
-  .badge {
-    position: absolute; top: -6px; right: -6px;
-    min-width: 18px; height: 18px; padding: 0 4px;
-    border-radius: var(--r-pill);
-    background: #22c55e; color: #fff;
-    font-size: 11px; line-height: 18px; text-align: center;
-    text-shadow: none;
-  }
-  .badge.hidden { display: none; }
-
-  /* ---------- Users panel (slides in from the right) ---------- */
-  .backdrop {
-    position: fixed; inset: 0;
-    background: rgba(10, 12, 20, 0.45);
-    opacity: 0; pointer-events: none;
-    transition: opacity 0.25s;
-    z-index: 5;
-  }
-  .backdrop.open { opacity: 1; pointer-events: auto; }
-
-  .drawer {
-    position: fixed; top: 0; right: 0;
-    width: min(320px, 85vw); height: 100dvh;
-    background: var(--panel);
-    border-left: var(--border-w) solid var(--border);
-    box-shadow: var(--bevel);
-    transform: translateX(100%);
-    transition: transform 0.25s ease;
-    z-index: 6;
-    display: flex; flex-direction: column;
-  }
-  .drawer.open { transform: translateX(0); }
-
-  .drawer-head {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 16px;
-    background: var(--header);
-    border-bottom: var(--border-w) solid var(--border);
-  }
-  .drawer-head h2 { font-size: 1.05em; }
-  .close-btn {
-    background: none; border: none; color: inherit;
-    font-size: 20px; cursor: pointer; text-shadow: inherit;
-  }
-  .me-devices {
-    padding: 10px 16px;
-    font-size: 0.8em; color: var(--muted);
-    border-bottom: var(--border-w) solid var(--border);
-  }
-
-  #userList { list-style: none; overflow-y: auto; flex: 1; padding: 8px; }
-  .user {
-    display: flex; align-items: center; gap: 12px;
-    padding: 10px 8px;
-  }
-  .user + .user { border-top: 1px solid var(--border); }
-  .user .avatar { position: relative; }
-  .presence {
-    position: absolute; right: -3px; bottom: -3px;
-    width: 12px; height: 12px;
-    border-radius: var(--r-avatar);
-    border: 2px solid var(--panel);
-    background: #9ca3af;
-  }
-  .presence.on { background: #22c55e; }
-  .user-info { min-width: 0; }
-  .user-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .user-state { font-size: 0.75em; color: var(--muted); margin-top: 2px; }
-  .user.offline .user-name { opacity: 0.6; }
-  .empty { text-align: center; color: var(--muted); font-size: 0.85em; padding: 24px 8px; }
-
-  /* ---------- Chats in the panel (clickable) ---------- */
-  .section-label {
-    padding: 12px 16px 4px;
-    font-size: 0.7em; font-weight: 700; letter-spacing: 0.06em;
-    text-transform: uppercase; color: var(--muted);
-  }
-  .user { cursor: pointer; }
-  .user:hover { background: var(--bg); }
-  .user.active { background: var(--bg); box-shadow: inset 3px 0 0 var(--accent); }
-  .user-info { flex: 1; }
-  .unread {
-    min-width: 22px; height: 22px; padding: 0 6px;
-    border-radius: var(--r-pill);
-    background: var(--accent); color: var(--accent-text);
-    font-size: 0.75em; font-weight: 700;
-    display: grid; place-items: center;
-    text-shadow: none;
-  }
-  .general-icon { background: var(--accent) !important; font-size: 16px; }
-  #generalList { list-style: none; padding: 0 8px; }
-
-  /* Red badge on the 👥 button = unread messages in other chats */
-  .badge.unread-badge { left: -6px; right: auto; background: #ef4444; }
-
-  /* Header subtitle: which chat you're in */
-  .chat-sub {
-    font-size: 0.8em; color: var(--muted); margin-top: 2px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  [data-theme="minecraft"] .chat-sub { color: #ffffff; }
-  .lock { font-size: 0.85em; }
-  .empty-chat {
-    margin: auto; text-align: center; color: var(--muted);
-    font-size: 0.9em; line-height: 1.6; padding: 24px;
-  }
-/* a message we sent that the server has not confirmed yet */
-  .row.pending { opacity: 0.6; }
-
-/* ---------- Groups ---------- */
-.section-label.with-action { display: flex; align-items: center; justify-content: space-between; }
-.mini-btn {
-  background: none; border: var(--border-w) solid var(--border); color: var(--accent);
-  border-radius: var(--r-pill); padding: 3px 10px; font-size: 1em; font-weight: 700;
-  cursor: pointer; text-transform: none; letter-spacing: 0; text-shadow: inherit;
+/* Shared defaults (used by light + dark) */
+:root {
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-size: 15px;
+  --r-big: 18px;      /* bubble corners */
+  --r-small: 4px;     /* bubble "tail" corner */
+  --r-pill: 999px;    /* inputs, buttons, system notices */
+  --r-logo: 12px;
+  --r-avatar: 50%;
+  --border-w: 1px;
+  --bevel: none;      /* 3D block edges (Minecraft only) */
+  --text-shadow: none;
+  --bg-image: none;
+  --bg-size: auto;
+  --online: #22c55e;  /* the green "online" spot */
+  --safe-top: env(safe-area-inset-top, 0px);       /* phone notch / home bar */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
-.mini-btn:hover { background: var(--bg); }
-#groupList { list-style: none; padding: 0 8px; max-height: 30vh; overflow-y: auto; }
+[data-theme="light"] {
+  --bg: #eceef7;
+  --header: #ffffff;
+  --panel: #ffffff;
+  --text: #1d1f2b;
+  --muted: #8a8fa3;
+  --accent: #5b5bf7;
+  --accent-text: #ffffff;
+  --bubble: #ffffff;
+  --bubble-text: #1d1f2b;
+  --border: #e5e7f0;
+  --shadow: 0 1px 2px rgba(20, 20, 50, 0.08);
+  --system-text: #8a8fa3;
+  --hover: #f1f2f9;
+  --unread-bar: rgba(91, 91, 247, 0.12);
+  --tick: rgba(255, 255, 255, 0.72);       /* ticks on my (coloured) bubbles */
+  --tick-read: #4fe0ff;
+  --tick-panel: #9aa0b5;                   /* ticks in the chat list */
+  --tick-read-panel: #2b8be0;
+  --online-text: #16a34a;
+}
+[data-theme="dark"] {
+  --bg: #0f1117;
+  --header: #171a23;
+  --panel: #171a23;
+  --text: #e9eaf0;
+  --muted: #7d8296;
+  --accent: #6c6cff;
+  --accent-text: #ffffff;
+  --bubble: #222634;
+  --bubble-text: #e9eaf0;
+  --border: #272b38;
+  --shadow: none;
+  --system-text: #7d8296;
+  --hover: #1e2230;
+  --unread-bar: rgba(108, 108, 255, 0.18);
+  --tick: rgba(255, 255, 255, 0.8);
+  --tick-read: #4fe0ff;
+  --tick-panel: #7d8296;
+  --tick-read-panel: #4aa8ff;
+  --online-text: #4ade80;
+}
+[data-theme="minecraft"] {
+  --font: "Press Start 2P", "Courier New", monospace;
+  --font-size: 11px;
+  --r-big: 0; --r-small: 0; --r-pill: 0; --r-logo: 0; --r-avatar: 0;
+  --border-w: 3px;
+  --bevel: inset -3px -3px 0 rgba(0, 0, 0, 0.35), inset 3px 3px 0 rgba(255, 255, 255, 0.2);
+  --text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
+  /* Dirt-style pixel checkerboard background */
+  --bg: #6b4a2b;
+  --bg-image: repeating-conic-gradient(#6b4a2b 0% 25%, #5c3f24 0% 50%);
+  --bg-size: 16px 16px;
+  --header: #5d9b3a;        /* grass green */
+  --panel: #3a3a3a;         /* dark stone */
+  --text: #ffffff;
+  --muted: #d0d0d0;
+  --accent: #5d9b3a;
+  --accent-text: #ffffff;
+  --bubble: #7f7f7f;        /* stone grey */
+  --bubble-text: #ffffff;
+  --border: #1b1b1b;
+  --shadow: none;
+  --system-text: #ffff55;   /* yellow notice text */
+  --hover: #4a4a4a;
+  --unread-bar: rgba(0, 0, 0, 0.5);
+  --tick: #ffffff;
+  --tick-read: #55ffff;
+  --tick-panel: #d0d0d0;
+  --tick-read-panel: #55ffff;
+  --online-text: #55ff55;
+}
+/* ========================================================= */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+/* The page itself never scrolls: the chat list and the messages scroll inside the app */
+html, body { height: 100%; overflow: hidden; }
+input, button, select, textarea { font: inherit; }
+button { color: inherit; }
+body {
+  font-family: var(--font);
+  font-size: var(--font-size);
+  background-color: var(--bg);
+  background-image: var(--bg-image);
+  background-size: var(--bg-size);
+  color: var(--text);
+  text-shadow: var(--text-shadow);
+  -webkit-text-size-adjust: 100%;
+  transition: background-color 0.2s, color 0.2s;
+}
+.hidden { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+[data-theme="minecraft"] :focus-visible { outline-color: #ffffff; }
+
+/* ---------- The app: fills the whole window ---------- */
+/* --app-h is set by main.js to the visible height (shrinks when a phone keyboard opens) */
+.app {
+  position: fixed; top: 0; left: 0; right: 0;
+  height: var(--app-h, 100dvh);
+  display: flex;
+}
+.sidebar {
+  width: clamp(300px, 30vw, 420px);
+  flex-shrink: 0;
+  display: flex; flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  border-right: var(--border-w) solid var(--border);
+  --ring: var(--panel);                 /* colour of the ring around the online spot */
+  padding-left: var(--safe-left);
+}
+.chat-pane {
+  flex: 1; min-width: 0; min-height: 0;
+  display: flex; flex-direction: column;
+  position: relative;
+  background-color: var(--bg);
+  background-image: var(--bg-image);
+  background-size: var(--bg-size);
+  padding-right: var(--safe-right);
+}
+
+/* ---------- Left: brand, settings, chat list ---------- */
+.side-head, .chat-header {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 62px;
+  padding: calc(8px + var(--safe-top)) 14px 8px;
+  background: var(--header);
+  border-bottom: var(--border-w) solid var(--border);
+  box-shadow: var(--bevel);
+  position: relative;
+}
+.side-head { justify-content: space-between; }
+.side-actions { display: flex; gap: 4px; }
+.icon-btn {
+  width: 40px; height: 40px; flex-shrink: 0;
+  display: grid; place-items: center;
+  background: none; border: var(--border-w) solid transparent;
+  border-radius: var(--r-pill); cursor: pointer;
+}
+.icon-btn:hover { background: var(--hover); }
+.icon-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#menuBtn svg circle { fill: currentColor; stroke: none; }
+
+/* Settings menu */
+.menu {
+  position: absolute; top: calc(100% - 4px); right: 10px; z-index: 20;
+  min-width: 250px; padding: 12px;
+  background: var(--panel); color: var(--text);
+  border: var(--border-w) solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 8px 28px rgba(10, 12, 30, 0.28), var(--bevel);
+  display: flex; flex-direction: column; gap: 10px;
+}
+[data-theme="minecraft"] .menu { border-radius: 0; }
+.menu-me { font-size: 0.9em; }
+.menu-sub { color: var(--muted); font-size: 0.85em; margin-top: 3px; }
+.menu-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 0.9em; }
+.menu-link {
+  display: block; text-align: left; text-decoration: none;
+  padding: 8px 10px; border-radius: 8px;
+  background: none; border: none; cursor: pointer;
+  color: var(--accent); font-weight: 600; font-size: 0.9em; text-shadow: inherit;
+}
+.menu-link:hover { background: var(--hover); }
+select {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: var(--border-w) solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.9em;
+  cursor: pointer;
+}
+[data-theme="minecraft"] select { border-radius: 0; }
+
+/* connection status line */
+.conn {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 16px;
+  font-size: 0.78em; color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+.dot { width: 8px; height: 8px; border-radius: var(--r-avatar); background: #f5a524; flex-shrink: 0; }
+.dot.online { background: var(--online); }
+.dot.offline { background: #ef4444; }
+
+.side-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--safe-bottom); }
+.chat-list { list-style: none; }
+.section-label {
+  padding: 14px 16px 6px;
+  font-size: 0.7em; font-weight: 700; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted);
+}
+.empty { text-align: center; color: var(--muted); font-size: 0.85em; padding: 24px 8px; }
+
+.chat-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+.chat-row + .chat-row { border-top: 1px solid var(--border); }
+.chat-row:hover { background: var(--hover); }
+.chat-row.offline .chat-name { opacity: 0.7; }
+.chat-main { flex: 1; min-width: 0; }
+.chat-top, .chat-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.chat-bottom { margin-top: 3px; }
+.chat-name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-time { font-size: 0.72em; color: var(--muted); flex-shrink: 0; }
+.chat-preview {
+  font-size: 0.85em; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: flex; align-items: center; gap: 4px; min-width: 0;
+}
+.chat-preview .ticks { color: var(--tick-panel); }
+.chat-preview .ticks[data-status="read"] { color: var(--tick-read-panel); }
+.has-unread .chat-time { color: var(--accent); font-weight: 700; }
+[data-theme="minecraft"] .has-unread .chat-time { color: var(--online-text); }
+.has-unread .chat-preview { color: var(--text); font-weight: 600; }
+.unread {
+  min-width: 22px; height: 22px; padding: 0 6px; flex-shrink: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent); color: var(--accent-text);
+  font-size: 0.75em; font-weight: 700;
+  display: grid; place-items: center;
+  text-shadow: none;
+}
+
+/* ---------- Avatars + the green online spot ---------- */
+.avatar {
+  position: relative;
+  width: 32px; height: 32px; flex-shrink: 0;
+  border-radius: var(--r-avatar);
+  color: #fff; font-size: 0.85em; font-weight: 600;
+  display: grid; place-items: center;
+  border: var(--border-w) solid var(--border);
+  box-shadow: var(--bevel);
+  text-shadow: none;
+}
+.avatar.lg { width: 46px; height: 46px; font-size: 1.15em; }
+.general-icon { background: var(--accent) !important; }
+.presence {
+  position: absolute; right: -2px; bottom: -2px;
+  width: 14px; height: 14px;
+  border-radius: var(--r-avatar);
+  border: 2.5px solid var(--ring, var(--panel));
+  background: #9ca3af;
+}
+.presence.on { background: var(--online); }
+
+/* ---------- Right: header, messages, input bar ---------- */
+.chat-header { --ring: var(--header); }
+.title { flex: 1; min-width: 0; }
+.title h1 { font-size: 1.05em; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-sub {
+  font-size: 0.8em; color: var(--muted); margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chat-sub.is-online { color: var(--online-text); font-weight: 600; }
+[data-theme="minecraft"] .chat-sub { color: #ffffff; }
+[data-theme="minecraft"] .chat-sub.is-online { color: var(--online-text); }
+.back-btn {
+  display: none;                        /* only on phones */
+  align-items: center; gap: 2px;
+  height: 40px; padding: 0 6px 0 0; flex-shrink: 0;
+  background: none; border: none; cursor: pointer;
+}
+.back-btn svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+.net-bar {
+  display: none;
+  background: #f5a524; color: #1d1f2b; text-shadow: none;
+  text-align: center; font-size: 0.8em; font-weight: 600; padding: 4px 8px;
+}
+.is-offline .net-bar { display: block; }
+
+.log-wrap { position: relative; flex: 1; min-height: 0; display: flex; }
+#log {
+  flex: 1; min-width: 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 14px 16px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.row { display: flex; gap: 8px; align-items: flex-end; max-width: min(78%, 640px); }
+.row.mine { align-self: flex-end; flex-direction: row-reverse; }
+.row.pending { opacity: 0.65; }          /* a message we sent that the server has not confirmed yet */
+.mine .avatar { display: none; }
+/* In a private chat everybody knows who is who, so no names or avatars (like WhatsApp) */
+#log[data-kind="private"] .avatar, #log[data-kind="private"] .name { display: none; }
+.bubble {
+  background: var(--bubble);
+  color: var(--bubble-text);
+  border: var(--border-w) solid var(--border);
+  box-shadow: var(--shadow), var(--bevel);
+  padding: 7px 11px 5px;
+  border-radius: var(--r-big) var(--r-big) var(--r-big) var(--r-small);
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  min-width: 78px;
+  --tick-now: var(--tick-panel);
+}
+[data-theme="light"] .bubble { box-shadow: var(--shadow); }
+[data-theme="dark"] .bubble  { box-shadow: none; }
+.mine .bubble {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: var(--r-big) var(--r-big) var(--r-small) var(--r-big);
+  --tick-now: var(--tick);
+}
+[data-theme="light"] .mine .bubble,
+[data-theme="dark"] .mine .bubble { border-color: transparent; }
+.name { font-size: 0.8em; font-weight: 650; margin-bottom: 3px; }
+.mine .name { display: none; }
+.msg-text { white-space: pre-wrap; }   /* show newlines / tabs / spaces exactly as typed */
+.meta { display: flex; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 2px; font-size: 0.7em; opacity: 0.8; }
+.time { white-space: nowrap; }
+.system {
+  align-self: center;
+  font-size: 0.8em;
+  color: var(--system-text);
+  background: var(--panel);
+  border: var(--border-w) solid var(--border);
+  padding: 5px 12px;
+  border-radius: var(--r-pill);
+  margin: 4px 0;
+  text-align: center;
+}
+[data-theme="minecraft"] .system { background: rgba(0, 0, 0, 0.55); }
+.empty-chat {
+  margin: auto; text-align: center; color: var(--muted);
+  font-size: 0.9em; line-height: 1.6; padding: 24px;
+}
+[data-theme="minecraft"] .empty-chat { color: #ffffff; background: rgba(0, 0, 0, 0.55); }
+
+/* ---------- The ticks: clock = sending, 1 = sent, 2 = delivered, 2 blue = seen ---------- */
+.ticks { display: inline-flex; align-items: center; height: 14px; color: var(--tick-now, var(--tick)); flex-shrink: 0; }
+.ticks svg { height: 100%; width: auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.ticks[data-status="pending"] svg { stroke-width: 1.4; }
+.mine .ticks[data-status="read"] { color: var(--tick-read); }
+.ticks[data-status="read"] { opacity: 1; }
+
+/* ---------- The "N unread messages" bar ---------- */
+.unread-divider {
+  align-self: stretch;
+  display: flex; justify-content: center;
+  margin: 6px -16px;
+  padding: 7px 0;
+  background: var(--unread-bar);
+}
+.unread-divider span {
+  font-size: 0.75em; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--accent);
+  background: var(--panel);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--r-pill);
+  padding: 3px 14px;
+  text-shadow: none;
+}
+[data-theme="minecraft"] .unread-divider span { color: var(--online-text); background: #000; }
+
+/* "scroll down" button with the number of new messages */
+.jump-btn {
+  position: absolute; right: 16px; bottom: 14px;
+  width: 44px; height: 44px;
+  display: grid; place-items: center;
+  background: var(--panel); border: var(--border-w) solid var(--border);
+  border-radius: var(--r-pill); cursor: pointer;
+  box-shadow: 0 2px 10px rgba(10, 12, 30, 0.25), var(--bevel);
+}
+.jump-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.jump-btn .badge { position: absolute; top: -9px; right: -3px; }
+.badge {
+  min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: var(--r-pill);
+  background: var(--accent); color: var(--accent-text);
+  font-size: 11px; line-height: 18px; font-weight: 700; text-align: center;
+  text-shadow: none;
+}
+.back-btn .badge { align-self: center; }
+
+/* ---------- Input bar ---------- */
+.composer {
+  display: flex; gap: 8px; align-items: flex-end;
+  padding: 8px 10px calc(8px + var(--safe-bottom));
+  background: var(--panel);
+  border-top: var(--border-w) solid var(--border);
+}
+input[type="text"], input[type="password"] {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+  border-radius: var(--r-pill);
+  border: var(--border-w) solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+input[type="text"]:focus, input[type="password"]:focus { border-color: var(--accent); }
+[data-theme="minecraft"] input[type="text"], [data-theme="minecraft"] input[type="password"] { background: #000000; }
+[data-theme="minecraft"] input[type="text"]:focus, [data-theme="minecraft"] input[type="password"]:focus { border-color: #a0a0a0; }
+/* The message box is a textarea so a message can have several lines */
+#text {
+  flex: 1; min-width: 0;
+  padding: 11px 16px;
+  border-radius: 22px;
+  border: var(--border-w) solid var(--border);
+  background: var(--bg); color: var(--text);
+  outline: none; resize: none;
+  line-height: 1.35; max-height: 8.5em; overflow-y: auto;
+}
+#text:focus { border-color: var(--accent); }
+[data-theme="minecraft"] #text { background: #000000; border-radius: 0; }
+.send {
+  width: 46px; height: 46px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--accent); color: var(--accent-text);
+  cursor: pointer;
+  box-shadow: var(--bevel);
+}
+.send svg { width: 22px; height: 22px; fill: currentColor; }
+[data-theme="light"] .send, [data-theme="dark"] .send { border-color: transparent; }
+.send:disabled { opacity: 0.4; cursor: default; }
+
+/* ---------- Popups (login, new group) ---------- */
+.overlay {
+  position: fixed; inset: 0;
+  background: rgba(10, 12, 20, 0.6);
+  display: grid; place-items: center;
+  padding: 16px;
+  z-index: 30;
+}
+.overlay.hidden { display: none; }
+.card {
+  background: var(--panel);
+  width: 100%; max-width: 360px;
+  padding: 24px;
+  border-radius: calc(var(--r-big) + 2px);
+  border: var(--border-w) solid var(--border);
+  box-shadow: var(--bevel);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.card h2 { font-size: 1.3em; }
+.card p { color: var(--muted); font-size: 0.9em; line-height: 1.5; }
+.primary {
+  padding: 12px;
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--accent); color: var(--accent-text);
+  font-weight: 600; cursor: pointer;
+  box-shadow: var(--bevel);
+  text-shadow: inherit;
+}
+[data-theme="light"] .primary, [data-theme="dark"] .primary { border-color: transparent; }
+.link {
+  background: none; border: none; color: inherit;
+  text-decoration: underline; cursor: pointer; padding: 0;
+  font-size: 0.9em; text-shadow: inherit;
+}
 .pick-list {
   max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
   border: var(--border-w) solid var(--border); border-radius: 8px; padding: 8px;
@@ -446,22 +496,51 @@
 .pick-list .none { color: var(--muted); font-size: 0.85em; padding: 4px; }
 .form-error { color: #ef4444; font-size: 0.85em; min-height: 1.2em; }
 [data-theme="minecraft"] .form-error { color: #ff5555; }
+#authForm input { flex: none; }   /* inputs grow in the message bar; in the card they keep their height */
 
-/* ---------- Login / register + stats link ---------- */
-#authForm input { flex: none; }   /* the composer rule makes inputs grow; in the card they keep their height */
-
-/* ---------- Yapp brand: logo + name (login card, side panel) ---------- */
+/* ---------- Yapp brand: logo + name ---------- */
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: -0.02em; }
 .brand-logo { width: 28px; height: 28px; display: block; }
 .brand-big { flex-direction: column; gap: 6px; font-size: 1.8em; color: var(--accent); margin-bottom: 4px; }
 .brand-big .brand-logo { width: 72px; height: 72px; filter: drop-shadow(0 4px 10px rgba(91, 91, 247, 0.35)); }
 [data-theme="minecraft"] .brand-big { color: var(--text); }
-
 #authToggle { align-self: center; color: var(--muted); }
-.stats-link {
-  display: block; margin: 0 16px 8px; padding: 8px 12px; text-align: center; text-decoration: none;
-  color: var(--accent); font-size: 0.9em; font-weight: 600; text-shadow: inherit;
-  border: var(--border-w) solid var(--border); border-radius: var(--r-pill);
+
+/* ---------- Scrollbars (thin, only where there is a mouse) ---------- */
+@media (hover: hover) {
+  .side-scroll, #log, #text { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 }
-.stats-link:hover { background: var(--bg); }
-.controls .link { white-space: nowrap; }
+
+/* ---------- Wide screens: the open chat is highlighted in the list (on a phone the list is a screen of its own) ---------- */
+@media (min-width: 800px) {
+  .chat-row.active { background: var(--hover); box-shadow: inset 3px 0 0 var(--accent); }
+}
+
+/* ---------- Phones: one screen at a time ---------- */
+@media (max-width: 799px) {
+  .sidebar { width: 100%; border-right: none; padding-right: var(--safe-right); }
+  .chat-pane {
+    position: absolute; inset: 0;
+    z-index: 3;
+    transform: translateX(100%);
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0s linear 0.22s;
+  }
+  .app[data-view="chat"] .chat-pane {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.22s ease, visibility 0s;
+  }
+  .back-btn { display: flex; }
+  .chat-header { padding-left: calc(6px + var(--safe-left)); gap: 8px; }
+  .row { max-width: 86%; }
+  #log { padding: 12px; }
+  .unread-divider { margin: 6px -12px; }
+}
+/* On a touch screen the keyboard must not zoom the page in: inputs need at least 16px */
+@media (pointer: coarse) {
+  #text, input[type="text"], input[type="password"], select { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-pane, body { transition: none !important; }
+}

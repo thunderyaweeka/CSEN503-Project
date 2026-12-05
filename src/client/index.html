@@ -2,14 +2,21 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <!-- viewport-fit=cover: use the whole screen on phones with a notch; interactive-widget: the keyboard shrinks the page instead of covering it -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#5b5bf7">
+  <!-- "Add to Home Screen" then opens Yapp full screen, like an installed app -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>Yapp</title>
   <link rel="icon" href="img/yapp-logo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="img/yapp-icon-180.png">
 
-  <!-- Pixel font for the Minecraft theme (falls back to Courier if there's no internet) -->
+  <!-- Pixel font for the Minecraft theme (falls back to Courier if there's no internet).
+       media="print" + onload: the stylesheet is fetched without blocking the page, so a hotspot with no internet cannot delay the first render -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet"></noscript>
 
   <!-- Apply the saved theme immediately so the page doesn't flash the wrong colors -->
   <script>
@@ -52,62 +59,78 @@
     </form>
   </div>
 
-  <div class="app">
-    <header>
-      <div class="logo" id="chatIcon">💬</div>
-      <div class="title">
-        <h1 id="chatTitle">General</h1>
-        <div class="chat-sub" id="chatSub">Everyone</div>
-        <div class="status"><span class="dot" id="dot"></span><span id="status">Connecting...</span></div>
-      </div>
-      <div class="me">
-        <div>You: <b id="me"></b></div>
-        <div class="controls">
-          <select id="themeSelect" aria-label="Theme">
-            <option value="light">☀️ Light</option>
-            <option value="dark">🌙 Dark</option>
-            <option value="minecraft">⛏️ Minecraft</option>
-          </select>
-          <select id="transportSelect" aria-label="Protocol">
-            <option value="ws">🔌 WebSocket</option>
-            <option value="sse">📡 HTTP + SSE</option>
-          </select>
-          <button class="link" onclick="logout()">Log out</button>
+  <!-- The app: chat list on the left, open chat on the right.
+       On a phone only one is on screen at a time: data-view="list" or "chat" (see panel.js showView) -->
+  <div class="app" id="app" data-view="list">
+
+    <aside class="sidebar" id="sidebar" aria-label="Chats">
+      <div class="side-head">
+        <div class="brand"><img src="img/yapp-logo.svg" alt="" class="brand-logo">Yapp</div>
+        <div class="side-actions">
+          <button class="icon-btn" id="newGroupBtn" type="button" title="New group" aria-label="New group">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.2 2.7-5.2 6-5.2s6 2 6 5.2"/><path d="M18 7v6M15 10h6"/></svg>
+          </button>
+          <button class="icon-btn" id="menuBtn" type="button" title="Settings" aria-label="Settings" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
+          </button>
+        </div>
+        <!-- Settings menu (opens under the ⋮ button) -->
+        <div class="menu hidden" id="menu">
+          <div class="menu-me">Signed in as <b id="me"></b><div class="menu-sub" id="meDevices"></div></div>
+          <label class="menu-field">Theme
+            <select id="themeSelect" aria-label="Theme">
+              <option value="light">☀️ Light</option>
+              <option value="dark">🌙 Dark</option>
+              <option value="minecraft">⛏️ Minecraft</option>
+            </select>
+          </label>
+          <label class="menu-field">Protocol
+            <select id="transportSelect" aria-label="Protocol">
+              <option value="ws">🔌 WebSocket</option>
+              <option value="sse">📡 HTTP + SSE</option>
+            </select>
+          </label>
+          <a class="menu-link" href="/stats" target="_blank" rel="noopener">📊 Server stats</a>
+          <button class="menu-link" type="button" onclick="logout()">Log out</button>
         </div>
       </div>
-      <button class="users-btn" id="usersBtn" aria-label="Chats and people">
-        👥
-        <span class="badge hidden" id="onlineBadge"></span>
-        <span class="badge unread-badge hidden" id="unreadBadge"></span>
-      </button>
-    </header>
+      <div class="conn"><span class="dot" id="dot"></span><span id="status">Connecting...</span></div>
+      <div class="side-scroll">
+        <ul class="chat-list" id="chatList"></ul>
+        <div class="section-label hidden" id="peopleLabel">People · tap to start a chat</div>
+        <ul class="chat-list" id="userList"></ul>
+      </div>
+    </aside>
 
-    <div id="log"></div>
-
-    <form class="composer" id="composer">
-      <textarea id="text" rows="1" placeholder="Message everyone..." autocomplete="off"></textarea>
-      <button class="send" id="sendBtn" type="submit" disabled>➤</button>
-    </form>
+    <main class="chat-pane" id="chatPane">
+      <header class="chat-header">
+        <button class="back-btn" id="backBtn" type="button" aria-label="Back to chats">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          <span class="badge hidden" id="unreadBadge"></span>
+        </button>
+        <div class="avatar lg" id="chatIcon">💬</div>
+        <div class="title">
+          <h1 id="chatTitle">General</h1>
+          <div class="chat-sub" id="chatSub">Everyone</div>
+        </div>
+      </header>
+      <div class="net-bar" id="netBar">Reconnecting...</div>
+      <div class="log-wrap">
+        <div id="log" role="log" aria-live="polite"></div>
+        <!-- appears when new messages arrive while you are scrolled up -->
+        <button class="jump-btn hidden" id="jumpBtn" type="button" aria-label="Jump to the newest message">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>
+          <span class="badge" id="jumpCount"></span>
+        </button>
+      </div>
+      <form class="composer" id="composer">
+        <textarea id="text" rows="1" placeholder="Message everyone..." autocomplete="off"></textarea>
+        <button class="send" id="sendBtn" type="submit" aria-label="Send" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4l17.5-7.9a.6.6 0 000-1.1L3.4 3.6a.6.6 0 00-.8.7L4.9 11l9.6 1-9.6 1-2.3 6.7a.6.6 0 00.8.7z"/></svg>
+        </button>
+      </form>
+    </main>
   </div>
-
-  <!-- Side panel: General chat + everyone the server knows (tap to chat privately) -->
-  <div class="backdrop" id="backdrop"></div>
-  <aside class="drawer" id="drawer" aria-label="Chats and people">
-    <div class="drawer-head">
-      <h2 class="brand"><img src="img/yapp-logo.svg" alt="" class="brand-logo">Yapp</h2>
-      <button class="close-btn" id="closeDrawer" aria-label="Close">✕</button>
-    </div>
-    <div class="me-devices" id="meDevices"></div>
-    <a class="stats-link" href="/stats" target="_blank" rel="noopener">📊 Server stats</a>
-    <ul id="generalList"></ul>
-    <div class="section-label with-action">
-      <span>Groups</span>
-      <button class="mini-btn" id="newGroupBtn" type="button">＋ New group</button>
-    </div>
-    <ul id="groupList"></ul>
-    <div class="section-label">People · tap to chat privately</div>
-    <ul id="userList"></ul>
-  </aside>
 
   <!-- Order matters: shared state first, startup (main.js) last -->
   <script src="js/state.js"></script>

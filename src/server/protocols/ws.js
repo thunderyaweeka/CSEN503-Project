@@ -1,6 +1,8 @@
 // ws.js - Protocol 1: custom JSON over WebSocket.
-// One two-way connection per client. Frames: join, chat, group_create, ping (client -> server);
-// history, chat, system, users, groups, ack, nack, group_created, group_error, auth_error, pong (server -> client).
+// One two-way connection per client. Frames: join, chat, group_create, delivered, read, ping (client -> server);
+// history, receipts, receipt, read_cursor, chat, system, users, groups, ack, nack, group_created, group_error,
+// auth_error, pong (server -> client).
+
 const cfg = require('../config');
 const core = require('./protocol');
 const auth = require('../accounts/auth');
@@ -34,6 +36,9 @@ function onMessage(socket, raw) {
   else if (data.type === 'group_create') {
     core.sendTo(socket, core.createGroup(socket.username, data));
   }
+  else if (data.type === 'delivered' || data.type === 'read') {
+    core.receipt(socket.username, data);     // the ticks: no reply needed, the sender is told by the core
+  }
 }
 
 function attach(wss) {
@@ -42,7 +47,6 @@ function attach(wss) {
     socket.kind = 'ws';
     socket.isAlive = true;    // heartbeat: true whenever the client answered the last ping
     core.addClient(socket);
-
     socket.on('pong', () => {
       socket.isAlive = true;
       if (socket.pingAt) stats.rtt(Date.now() - socket.pingAt);   // round-trip time of our ping, for the metrics

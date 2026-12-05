@@ -2,15 +2,17 @@
 //   ws.js  = Protocol 1: JSON over WebSocket (one two-way connection)
 //   sse.js = Protocol 2: HTTP POST /send (client -> server) + Server-Sent Events /events (server -> client)
 // Both transports plug into the same functions below, so privacy, sequence numbers, duplicate
-// detection and presence behave identically whichever protocol a client chose.
+// detection, presence and the delivered/seen ticks behave identically whichever protocol a client chose.
 //
 // A "client" here is any object with: send(text), readyState, OPEN, username, synced.
 // A WebSocket is one; sse.js builds a small object that looks like one.
+
 const cfg = require('../config');
 const messages = require('../chat/messages');
 const users = require('../accounts/users');
 const groups = require('../chat/groups');
 const stats = require('../metrics/stats');
+const db = require('../storage/db');
 
 const clients = new Set();   // every connected client, whatever transport it uses
 
@@ -31,6 +33,14 @@ function sendTo(client, obj) {
 function broadcast(obj) {
   const text = JSON.stringify(obj);
   clients.forEach(c => { if (c.readyState === c.OPEN) deliver(c, text); });
+}
+
+// Send a JSON object to every open device of ONE person (by account name)
+function sendToUser(name, obj) {
+  const text = JSON.stringify(obj);
+  clients.forEach(c => {
+    if (c.username === name && c.synced && c.readyState === c.OPEN) deliver(c, text);
+  });
 }
 
 // Store a message, then deliver it ONLY to the synced clients allowed to see it.
@@ -55,8 +65,99 @@ function broadcastUsers() {
   broadcast({ type: 'users', users: users.list() });
 }
 
-// ---------- the protocol operations ----------
+// ---------- delivered + seen receipts (the ticks) ----------
+// "delivered" = the person's app CONFIRMED it holds every message up to a number   {type:'delivered', upTo}
+// "seen"      = the person looked at one chat up to a number                       {type:'read', chat, upTo}
+// Both are numbers that only go up, stored per person (db.js), so they survive restarts and work for people
+// who are offline: the sender learns about a tick the moment the receiver's app reports it.
+// General has no ticks (there is no single receiver), but a person's own seen-position in it is still stored
+// so unread counts are right on every device.
 
+// A chat as the browser names it:  'general' | 'Sara' (private chat) | 'group:g3'
+// The same chat in the database:   'general' | 'user:Sara'          | 'group:g3'
+// (the 'user:' prefix means a person called "g3" can never be confused with group g3)
+function dbChat(me, clientChat) {
+  const key = String(clientChat || '');
+  if (key === 'general') return 'general';
+  if (key.startsWith('group:')) {
+    const id = key.slice(6);
+    return groups.isMember(id, me) ? 'group:' + id : null;   // the server checks membership, not the client
+  }
+  const peer = users.canonical(key);
+  return peer && peer !== me ? 'user:' + peer : null;
+}
+function clientChat(chat) { return chat.startsWith('user:') ? chat.slice(5) : chat; }
+// Which chat does a stored message belong to, for the person `me`?
+function chatOfMessage(msg, me) {
+  if (msg.group) return 'group:' + msg.group;
+  if (!msg.to) return 'general';
+  return 'user:' + (msg.from === me ? msg.to : msg.from);
+}
+// A number from a client, made safe: a whole number between 0 and the newest message
+function clampSeq(value) {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) ? Math.max(0, Math.min(n, db.maxSeq())) : 0;
+}
+
+// The first time someone connects, everything already in the log counts as seen (nobody wants
+// "500 unread" on a brand-new account or right after this feature is switched on).
+function baselineReads(name, missed) {
+  const newest = new Map();
+  missed.forEach(m => newest.set(chatOfMessage(m, name), m.seq));
+  newest.forEach((seq, chat) => db.setRead(name, chat, seq));
+  db.setDelivered(name, 0);   // creates the row, so this runs only once
+}
+
+// Everything the receipts need, in one frame: sent right after join, BEFORE the history
+// (so the page already knows what is unread while it draws the messages).
+function sendReceipts(client) {
+  const me = client.username;
+  const delivered = {};
+  db.allDelivered().forEach(r => { delivered[r.user] = r.seq; });
+  const mine = {};
+  db.readsOf(me).forEach(r => { mine[clientChat(r.chat)] = r.seq; });        // where I have read up to
+  const read = [];                                                          // how far the others have read my chats
+  db.readsOnChat('user:' + me).forEach(r => read.push({ user: r.user, chat: r.user, seq: r.seq }));
+  db.groupReadsFor(me).forEach(r => read.push({ user: r.user, chat: r.chat, seq: r.seq }));
+  sendTo(client, { type: 'receipts', delivered, read, mine });
+}
+
+// `user`'s app says it now holds every message up to `upTo`
+function markDelivered(user, upTo) {
+  const n = clampSeq(upTo);
+  const old = db.getDelivered(user);
+  if (n <= old) return;
+  db.setDelivered(user, n);
+  // Only the people who sent those messages need to hear about it
+  db.sendersTo(user, old, n).forEach(sender => sendToUser(sender, { type: 'receipt', user, delivered: n }));
+}
+
+// `user` has looked at `chat` up to `upTo`
+function markRead(user, chat, upTo) {
+  const key = dbChat(user, chat);
+  if (!key) return;                                  // not a chat this person can be in
+  const n = clampSeq(upTo);
+  markDelivered(user, n);                            // having read it means it arrived
+  if (n <= db.getRead(user, key)) return;
+  db.setRead(user, key, n);
+  sendToUser(user, { type: 'read_cursor', chat: clientChat(key), upTo: n });   // their other devices clear the unread badge
+  if (key.startsWith('user:')) {
+    sendToUser(key.slice(5), { type: 'receipt', user, chat: user, read: n });
+  } else if (key.startsWith('group:')) {
+    const group = groups.listFor(user).find(g => 'group:' + g.id === key);
+    (group ? group.members : []).filter(m => m !== user)
+      .forEach(m => sendToUser(m, { type: 'receipt', user, chat: key, read: n }));
+  }
+}
+
+// Entry point for both transports: data = { type: 'delivered', upTo } or { type: 'read', chat, upTo }
+function receipt(username, data) {
+  if (!username) return;
+  if (data.type === 'delivered') markDelivered(username, data.upTo);
+  else if (data.type === 'read') markRead(username, data.chat, data.upTo);
+}
+
+// ---------- the protocol operations ----------
 function addClient(client) {
   client.synced = false;    // true once this client has its history
   client.username = null;   // set by join()
@@ -76,15 +177,14 @@ function join(client, data) {
   if (client.username) return;   // already joined on this connection
   const name = String(data.name || '').trim().slice(0, 20) || 'Anonymous';
   client.username = name;
-
   sendGroups(client);   // before the history, so group names are known when group messages arrive
-
   // Send everything this client missed (only messages this name may see)
   const missed = messages.missedFor(name, data.lastSeq);
+  if (!db.hasDelivery(name)) baselineReads(name, missed);
+  sendReceipts(client);   // before the history, so unread counts are known while the messages are drawn
   sendTo(client, { type: 'history', messages: missed });
   client.synced = true;   // from now on live messages may be sent to this client
   console.log(`${name} joined (${client.kind || 'ws'}), sent ${missed.length} missed message(s)`);
-
   // Only announce when the person comes online, not for every extra device
   if (users.addDevice(name, client)) storeAndDeliver('system', `${name} joined`);
   broadcastUsers();
@@ -99,7 +199,6 @@ function chat(username, data, kind) {
   const id = typeof data.id === 'string' && data.id ? data.id.slice(0, 64) : null;
   // A nack tells the sender this message will never be accepted, so it stops resending it
   const nack = (reason) => { stats.messageRejected(); return id ? { type: 'nack', id, reason } : null; };
-
   if (!username) return nack('not joined');
 
   // Already stored (the client resent it after a reconnect)? Do not store it again, just re-ACK.
@@ -133,10 +232,8 @@ function chat(username, data, kind) {
 function createGroup(username, data) {
   const error = (reason) => ({ type: 'group_error', reason });
   if (!username) return error('not joined');
-
   const name = String(data.name || '').trim().slice(0, groups.MAX_NAME);
   if (!name) return error('the group needs a name');
-
   const wanted = Array.isArray(data.members) ? data.members : [];
   // Turn each typed name into the account's real spelling; anything that is not an account is refused
   const typed = [...new Set(wanted.map(m => String(m).trim()))].filter(Boolean);
@@ -145,17 +242,14 @@ function createGroup(username, data) {
   const others = [...new Set(typed.map(m => users.canonical(m)))].filter(m => m !== username);
   if (others.length === 0) return error('pick at least one other member');
   if (others.length >= groups.MAX_MEMBERS) return error('too many members');
-
   const group = groups.create(name, username, others);
   console.log(`Group "${name}" (${group.id}) created by ${username}:`, group.members.join(', '));
-
   // Give every online member their updated group list
   clients.forEach(c => {
     if (c.readyState === c.OPEN && c.synced && group.members.includes(c.username)) sendGroups(c);
   });
   // A first line in the group's own chat log (offline members get it in their history)
   storeAndDeliver('system', `${username} created the group "${name}"`, null, null, null, group.id);
-
   return { type: 'group_created', group: { id: group.id, name: group.name, members: [...group.members] } };
 }
 
@@ -165,10 +259,9 @@ function removeClient(client) {
   const name = client.username;
   console.log(`${name || 'Unknown client'} disconnected (${client.kind || 'ws'})`);
   if (!name) return;
-
   // Only announce when the person's LAST device disconnects
   if (users.removeDevice(name, client)) storeAndDeliver('system', `${name} left`);
   broadcastUsers();
 }
 
-module.exports = { clients, sendTo, addClient, connectionList, join, chat, createGroup, removeClient };
+module.exports = { clients, sendTo, addClient, connectionList, join, chat, createGroup, receipt, removeClient };

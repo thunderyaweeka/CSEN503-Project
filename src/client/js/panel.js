@@ -1,119 +1,151 @@
-// panel.js - side drawer and the people / chats list
+// panel.js - the chat list (left side), settings menu, phone navigation, new-group dialog
 // (classic script: shares globals with the other files in client/js; load order is set in index.html)
 
-// ---------- Side panel ----------
-const drawer = document.getElementById('drawer');
-const backdrop = document.getElementById('backdrop');
-
-function toggleDrawer(open) {
-  drawer.classList.toggle('open', open);
-  backdrop.classList.toggle('open', open);
+// ---------- Phone navigation: chat list <-> open chat ----------
+// On a wide screen both are always visible (CSS ignores data-view). On a phone only one is:
+// opening a chat slides it over the list, the ‹ button (or the phone's Back button) returns.
+function showView(view) {
+  if (view === 'chat' && narrowScreen() && appEl.dataset.view !== 'chat') {
+    try { history.pushState({ view: 'chat' }, ''); } catch {}   // so the phone's Back button goes to the list
+  }
+  appEl.dataset.view = view;
 }
-document.getElementById('usersBtn').addEventListener('click', () => toggleDrawer(true));
-document.getElementById('closeDrawer').addEventListener('click', () => toggleDrawer(false));
-backdrop.addEventListener('click', () => toggleDrawer(false));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleDrawer(false); });
+document.getElementById('backBtn').addEventListener('click', () => {
+  if (history.state && history.state.view === 'chat') history.back();   // popstate below shows the list
+  else showView('list');
+});
+window.addEventListener('popstate', () => { appEl.dataset.view = 'list'; });
+// Rotating the phone / resizing the window across the 800px line: make the open chat count as seen again
+matchMedia('(max-width: 799px)').addEventListener('change', () => { markActiveRead(); });
 
-// One clickable row in the panel
-function chatRow({ key, label, icon, iconColor, subtitle, online, offline }) {
+// ---------- Settings menu (the ⋮ button) ----------
+const menu = document.getElementById('menu');
+const menuBtn = document.getElementById('menuBtn');
+function toggleMenu(open) {
+  menu.classList.toggle('hidden', !open);
+  menuBtn.setAttribute('aria-expanded', String(open));
+}
+menuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(menu.classList.contains('hidden')); });
+document.addEventListener('click', (e) => { if (!menu.contains(e.target)) toggleMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleMenu(false); });
+
+// ---------- The chat list ----------
+// One row. Chats show the last message, its time, the ticks (if it is mine) and the unread count;
+// people you have not written to yet show their online state.
+function chatRow({ key, label, avatar, last, subtitle, offline }) {
   const li = document.createElement('li');
-  li.className = 'user' + (offline ? ' offline' : '') + (key === activeChat ? ' active' : '');
+  const count = unread.get(key) || 0;
+  li.className = 'chat-row' + (offline ? ' offline' : '') + (key === activeChat ? ' active' : '') + (count ? ' has-unread' : '');
   li.addEventListener('click', () => openChat(key));
 
-  const avatar = document.createElement('div');
-  avatar.className = 'avatar' + (key === GENERAL ? ' general-icon' : '');
-  avatar.textContent = icon;
-  if (iconColor) avatar.style.background = iconColor;
-  if (online !== undefined) {
-    const dot = document.createElement('span');
-    dot.className = 'presence' + (online ? ' on' : '');
-    avatar.appendChild(dot);
-  }
+  const av = document.createElement('div');
+  av.className = 'avatar lg';
+  setAvatar(av, avatar);
 
-  const info = document.createElement('div');
-  info.className = 'user-info';
-  const name = document.createElement('div');
-  name.className = 'user-name';
+  const main = document.createElement('div');
+  main.className = 'chat-main';
+  const top = document.createElement('div');
+  top.className = 'chat-top';
+  const name = document.createElement('span');
+  name.className = 'chat-name';
   name.textContent = label;
-  const state = document.createElement('div');
-  state.className = 'user-state';
-  state.textContent = subtitle;
-  info.append(name, state);
-
-  li.append(avatar, info);
-
-  const count = unread.get(key);
+  top.appendChild(name);
+  if (last) {
+    const time = document.createElement('span');
+    time.className = 'chat-time';
+    time.textContent = formatListTime(last.ts);
+    top.appendChild(time);
+  }
+  const bottom = document.createElement('div');
+  bottom.className = 'chat-bottom';
+  const preview = document.createElement('span');
+  preview.className = 'chat-preview';
+  if (last) {
+    if (last.type === 'chat' && last.from === username) {          // my message: show its ticks, like WhatsApp
+      const ticks = document.createElement('span');
+      ticks.className = 'ticks';
+      const status = statusOf(last, key);
+      setTicks(ticks, status, tickTitle(last, key, status));
+      preview.appendChild(ticks);
+    }
+    const who = last.type === 'chat' && isGroupKey(key) && last.from !== username ? last.from + ': ' : '';
+    preview.appendChild(document.createTextNode(who + last.text.replace(/\s+/g, ' ')));
+  } else {
+    preview.textContent = subtitle || '';
+  }
+  bottom.appendChild(preview);
   if (count) {
     const badge = document.createElement('span');
     badge.className = 'unread';
-    badge.textContent = count;
-    li.appendChild(badge);
+    badge.textContent = count > 99 ? '99+' : count;
+    bottom.appendChild(badge);
   }
+  main.append(top, bottom);
+  li.append(av, main);
   return li;
 }
 
+// The newest message worth showing as a preview: a real chat line if there is one, else a notice
+function lastOf(key) {
+  const list = chats.get(key) || [];
+  for (let i = list.length - 1; i >= 0; i--) if (list[i].type === 'chat') return list[i];
+  return list.length ? list[list.length - 1] : null;
+}
+
 function renderUsers() {
-  // Your own entry: how many devices are using your name right now
+  // Your own entry (in the settings menu): how many devices are using your name right now
   const me = users.find(u => u.name === username);
   const devices = me ? me.devices : 1;
-  document.getElementById('meDevices').textContent =
-    `You (${username}) are online on ${devices} device${devices === 1 ? '' : 's'}`;
+  document.getElementById('meDevices').textContent = `Online on ${devices} device${devices === 1 ? '' : 's'}`;
 
-  // General chat row
-  const general = document.getElementById('generalList');
-  general.innerHTML = '';
-  general.appendChild(chatRow({ key: GENERAL, label: 'General', icon: '💬', subtitle: 'Everyone' }));
-
-  // My groups, in creation order
-  const groupList = document.getElementById('groupList');
-  groupList.innerHTML = '';
-  groups.forEach(g => {
-    groupList.appendChild(chatRow({
-      key: GROUP_PREFIX + g.id,
-      label: g.name,
-      icon: '👥',
-      iconColor: colorFor(g.name),
-      subtitle: `${g.members.length} members`,
-    }));
+  const byName = new Map(users.map(u => [u.name, u]));
+  const rows = [];
+  // General is always first; groups and private chats follow, newest activity on top
+  rows.push({ key: GENERAL, label: 'General', avatar: { label: '💬', general: true }, last: lastOf(GENERAL), subtitle: 'Everyone', pin: true });
+  groups.forEach(g => rows.push({
+    key: GROUP_PREFIX + g.id, label: g.name, avatar: { label: '👥', color: colorFor(g.name) },
+    last: lastOf(GROUP_PREFIX + g.id), subtitle: `${g.members.length} members`,
+  }));
+  const withChat = new Set();
+  chats.forEach((list, key) => {
+    if (key === GENERAL || isGroupKey(key) || key === username || !list.length) return;
+    withChat.add(key);
+    const u = byName.get(key);
+    rows.push({
+      key, label: key, last: lastOf(key),
+      avatar: { label: key.charAt(0).toUpperCase(), color: colorFor(key), online: !!(u && u.online) },
+    });
   });
+  rows.sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || ((b.last ? b.last.ts : 0) - (a.last ? a.last.ts : 0)));
+  const list = document.getElementById('chatList');
+  list.replaceChildren(...rows.map(chatRow));
 
-  // Everyone else: online first, then alphabetical
+  // People I have not written to yet: online first, then alphabetical
   const others = users
-    .filter(u => u.name !== username)
+    .filter(u => u.name !== username && !withChat.has(u.name))
     .sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
-
-  const list = document.getElementById('userList');
-  list.innerHTML = '';
-  if (others.length === 0) {
+  const peopleList = document.getElementById('userList');
+  peopleList.replaceChildren(...others.map(u => chatRow({
+    key: u.name, label: u.name, last: null,
+    avatar: { label: u.name.charAt(0).toUpperCase(), color: colorFor(u.name), online: u.online },
+    offline: !u.online,
+    subtitle: u.online ? (u.devices > 1 ? `Online · ${u.devices} devices` : 'Online') : 'Offline · last seen ' + formatLastSeen(u.lastSeen),
+  })));
+  document.getElementById('peopleLabel').classList.toggle('hidden', others.length === 0);
+  if (others.length === 0 && withChat.size === 0 && users.length <= 1) {
     const li = document.createElement('li');
     li.className = 'empty';
     li.textContent = 'Nobody else has joined yet';
-    list.appendChild(li);
+    peopleList.appendChild(li);
+    document.getElementById('peopleLabel').classList.remove('hidden');
   }
-  others.forEach(u => {
-    list.appendChild(chatRow({
-      key: u.name,
-      label: u.name,
-      icon: u.name.charAt(0).toUpperCase(),
-      iconColor: colorFor(u.name),
-      online: u.online,
-      offline: !u.online,
-      subtitle: u.online
-        ? (u.devices > 1 ? `Online · ${u.devices} devices` : 'Online')
-        : 'Offline · last seen ' + formatLastSeen(u.lastSeen),
-    }));
-  });
 
-  // Header button badges: green = people online, red = unread messages elsewhere
-  const onlineCount = others.filter(u => u.online).length;
-  const onlineBadge = document.getElementById('onlineBadge');
-  onlineBadge.textContent = onlineCount;
-  onlineBadge.classList.toggle('hidden', onlineCount === 0);
-
-  const totalUnread = [...unread.values()].reduce((a, b) => a + b, 0);
-  const unreadBadge = document.getElementById('unreadBadge');
-  unreadBadge.textContent = totalUnread;
-  unreadBadge.classList.toggle('hidden', totalUnread === 0);
+  // Unread totals: the ‹ button on a phone, and the browser tab title "(3) Yapp"
+  const totalUnread = [...unread.entries()].reduce((a, [key, n]) => a + (key === activeChat && viewingChat() ? 0 : n), 0);
+  const badge = document.getElementById('unreadBadge');
+  badge.textContent = totalUnread > 99 ? '99+' : totalUnread;
+  badge.classList.toggle('hidden', totalUnread === 0);
+  document.title = totalUnread ? `(${totalUnread}) Yapp` : 'Yapp';
 }
 
 function formatLastSeen(ts) {
@@ -124,7 +156,13 @@ function formatLastSeen(ts) {
     ? 'today at ' + time
     : d.toLocaleDateString() + ' ' + time;
 }
-
+// Time shown on a chat row: today = the clock time, yesterday = "Yesterday", older = the date
+function formatListTime(ts) {
+  const d = new Date(ts), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+  return d.toDateString() === yesterday.toDateString() ? 'Yesterday' : d.toLocaleDateString();
+}
 
 // ---------- New group dialog ----------
 const groupOverlay = document.getElementById('groupOverlay');
@@ -137,7 +175,6 @@ function openGroupDialog() {
   groupNameInput.value = '';
   groupError.textContent = '';
   groupCreateBtn.disabled = false;
-
   // Everyone the server knows, except me: online first, then alphabetical
   const others = users
     .filter(u => u.name !== username)
@@ -157,18 +194,13 @@ function openGroupDialog() {
     label.append(box, document.createTextNode(u.name + (u.online ? '' : ' (offline)')));
     groupMembersBox.appendChild(label);
   });
-
-  toggleDrawer(false);
   groupOverlay.classList.remove('hidden');
   groupNameInput.focus();
 }
-
 function closeGroupDialog() { groupOverlay.classList.add('hidden'); }
-
 document.getElementById('newGroupBtn').addEventListener('click', openGroupDialog);
 document.getElementById('groupCancelBtn').addEventListener('click', closeGroupDialog);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeGroupDialog(); });
-
 document.getElementById('groupForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const name = groupNameInput.value.trim();

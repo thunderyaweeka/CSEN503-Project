@@ -1,10 +1,10 @@
-// connection.js - the two protocols on the client, reconnect, heartbeat, outbox + ACK, status text
+// connection.js - the two protocols on the client, reconnect, heartbeat, outbox + ACK, receipts, status text
 // (classic script: shares globals with the other files in client/js; load order is set in index.html)
 //
-// Protocol 1 'ws':  one WebSocket carries everything (join, chat, ping up; history, chat, ack... down).
+// Protocol 1 'ws':  one WebSocket carries everything (join, chat, ping, delivered, read up; history, chat, ack... down).
 // Protocol 2 'sse': EventSource GET /events carries everything DOWN (opening it is the join);
 //                   every chat message goes UP as its own HTTP POST /send, and the HTTP response is the ACK.
-// Everything after the wire (dedupe by seq, outbox, history, rendering) is shared.
+// Everything after the wire (dedupe by seq, outbox, history, ticks, rendering) is shared.
 
 const TRANSPORT_LABEL = { ws: 'WebSocket', sse: 'HTTP + SSE' };
 let retiring = null;   // the old connection while we switch protocols (closed once the new one has joined)
@@ -17,7 +17,6 @@ function connect() {
 function connectWS() {
   const socket = new WebSocket('ws://' + location.host);
   conn = socket;
-
   socket.onopen = () => {
     onConnected();
     // Tell the server who we are and the last message we have
@@ -31,14 +30,13 @@ function connectWS() {
 
 function connectSSE() {
   // Opening the stream IS the join: login token + last message we have go in the URL
-  // (EventSource cannot set headers, so the token cannot travel in an Authorization header here)
+  // (EventSource cannot set headers, so the token cannot travel in an Authorization header here).
   // sid = a random id for THIS stream: every POST /send names it (X-Stream-Id), so the server knows which
   // stream is alive and can close one that goes silent (airplane mode), see sse.js
   const sid = newId();
   const source = new EventSource('/events?token=' + encodeURIComponent(token) + '&lastSeq=' + lastSeq + '&sid=' + sid);
   source.streamId = sid;
   conn = source;
-
   source.onopen = () => {
     onConnected();
     flushOutbox();
@@ -54,6 +52,7 @@ function onConnected() {
   setStatus('Connected · ' + TRANSPORT_LABEL[transport], 'online');
   sendBtn.disabled = false;
   lastRx = Date.now();
+  ackedDelivered = 0;   // a new connection: report what we hold again once the history is in
 }
 
 // One server message, from either protocol (same JSON format)
@@ -61,12 +60,20 @@ function onServerData(raw) {
   lastRx = Date.now();
   let data;
   try { data = JSON.parse(raw); } catch { return; }
+
   if (data.type === 'history') {
+    const first = !historyLoaded;
     data.messages.forEach(receive);
     historyLoaded = true;
+    if (first) afterHistory();            // draw the open chat, with its "unread messages" bar
+    else { updateTicks(); renderUsers(); }
+    scheduleDeliveredAck();               // tell the senders their messages reached us
     // The new connection has joined, so the old one can go without the server seeing us leave
     if (retiring) { dropConnection(retiring); retiring = null; }
   }
+  else if (data.type === 'receipts') applyReceiptsSnapshot(data);
+  else if (data.type === 'receipt') applyReceipt(data);
+  else if (data.type === 'read_cursor') applyReadCursor(data);
   else if (data.type === 'users') { users = data.users; renderUsers(); updateHeader(); }
   else if (data.type === 'groups') { groups = data.groups; renderUsers(); updateHeader(); }
   else if (data.type === 'group_created') onGroupCreated(data.group);
@@ -194,11 +201,38 @@ function postChat(item) {
     })
     .catch(() => retryLater(item));   // network error
 }
+
 function retryLater(item) {
   setTimeout(() => { if (outbox.includes(item)) transmit(item); }, 2000);
 }
 
 function flushOutbox() { outbox.forEach(transmit); }
+
+// ---------- Receipts: telling the server what we hold and what we have looked at ----------
+// {type:'delivered', upTo} = "my app holds every message up to this number"  -> the senders get a 2nd tick
+// {type:'read', chat, upTo} = "I looked at this chat up to this number"      -> the senders' ticks turn blue
+// Fire-and-forget: both are only numbers that grow, so a lost one is simply covered by the next.
+function sendControl(msg) {
+  if (!conn || conn.readyState !== 1) return false;
+  if (transport === 'ws') {
+    conn.send(JSON.stringify(msg));
+  } else {
+    fetch('/send', { method: 'POST', headers: sendHeaders(), body: JSON.stringify(msg) })
+      .then(r => { if (!r.ok) ackedDelivered = 0; })   // e.g. 503: report again next time
+      .catch(() => { ackedDelivered = 0; });
+  }
+  return true;
+}
+
+// "Delivered" is confirmed shortly after messages arrive (a short pause groups a burst into one report)
+let ackedDelivered = 0, ackTimer = null;
+function scheduleDeliveredAck() {
+  if (ackTimer || lastSeq <= ackedDelivered) return;
+  ackTimer = setTimeout(() => {
+    ackTimer = null;
+    if (lastSeq > ackedDelivered && sendControl({ type: 'delivered', upTo: lastSeq })) ackedDelivered = lastSeq;
+  }, 120);
+}
 
 // Ask the server to create a group. Not queued like chat messages: if we are offline the person is told.
 // The answer ('group_created' / 'group_error') comes back through onServerData on either protocol.
@@ -217,13 +251,11 @@ function requestGroup(name, members) {
     .catch(() => fail('could not reach the server'));
 }
 
-// Show a not-yet-confirmed message (greyed out) in the open chat
+// Show a not-yet-confirmed message (greyed out, with a clock) in the open chat
 function appendPending(item) {
-  appendMessage({ type: 'chat', from: username, to: item.to, group: item.group, text: item.text, ts: item.ts });
-  item.el = log.lastElementChild;
+  item.el = appendMessage({ type: 'chat', from: username, to: item.to, group: item.group, text: item.text, ts: item.ts });
   item.el.classList.add('pending');
 }
-
 function removeFromOutbox(id) {
   const i = outbox.findIndex(o => o.id === id);
   if (i === -1) return null;
@@ -239,4 +271,6 @@ function failSent(id, reason) {                              // server refused i
 function setStatus(text, state) {
   document.getElementById('status').textContent = text;
   document.getElementById('dot').className = 'dot ' + state;
+  document.getElementById('netBar').textContent = text;
+  appEl.classList.toggle('is-offline', state === 'offline');   // shows the "Reconnecting..." bar over the chat
 }

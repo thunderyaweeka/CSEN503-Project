@@ -1,10 +1,19 @@
 // main.js - theme picker, username, sending, startup (loaded LAST)
 // (classic script: shares globals with the other files in client/js; load order is set in index.html)
 
+// ---------- Full-screen sizing ----------
+// The page is exactly as tall as the VISIBLE area: on a phone that shrinks when the keyboard opens,
+// so the message box stays above the keyboard instead of hiding behind it (needed on iPhones).
+if (window.visualViewport) {
+  const fit = () => document.documentElement.style.setProperty('--app-h', window.visualViewport.height + 'px');
+  window.visualViewport.addEventListener('resize', fit);
+  window.visualViewport.addEventListener('scroll', fit);
+  fit();
+}
+
 // ---------- Theme picker ----------
 const themeSelect = document.getElementById('themeSelect');
 themeSelect.value = document.documentElement.dataset.theme;
-
 themeSelect.addEventListener('change', () => {
   document.documentElement.dataset.theme = themeSelect.value;
   try { localStorage.setItem('theme', themeSelect.value); } catch {}
@@ -13,7 +22,6 @@ themeSelect.addEventListener('change', () => {
 // ---------- Protocol picker: WebSocket <-> HTTP + SSE ----------
 const transportSelect = document.getElementById('transportSelect');
 transportSelect.value = transport;
-
 transportSelect.addEventListener('change', () => {
   transport = transportSelect.value;
   try { localStorage.setItem('transport', transport); } catch {}
@@ -71,7 +79,8 @@ function start(name) {
   document.getElementById('me').textContent = name;
   document.getElementById('authOverlay').classList.add('hidden');
   authPass.value = '';
-  openChat(GENERAL);
+  openChat(GENERAL, { stay: true });   // on a phone the chat list is the first screen, like any messaging app
+  renderUsers();
   connect();
 }
 
@@ -108,8 +117,7 @@ function fitComposer() {
 composerInput.addEventListener('input', fitComposer);
 
 // Enter: on a computer Enter sends and Shift+Enter starts a new line;
-// on a phone (touch screen) Enter starts a new line and the ➤ button sends.
-const touchScreen = matchMedia('(pointer: coarse)').matches;
+// on a phone (touch screen) Enter starts a new line and the send button sends.
 composerInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !touchScreen && !e.isComposing) {
     e.preventDefault();
@@ -117,7 +125,7 @@ composerInput.addEventListener('keydown', (e) => {
   }
 });
 
-// ---------- Startup: runs last, after every const above (drawer etc.) exists ----------
+// ---------- Startup: runs last, after every const above (menu, jump button etc.) exists ----------
 if (username && token) {
   start(username);
 } else {
