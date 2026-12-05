@@ -4,6 +4,10 @@ const path = require('path');
 module.exports = {
   PORT: Number(process.env.PORT) || 3000,
   HEARTBEAT_MS: 5000,         // how often we ping every client (a dead phone is dropped within 5-10 s)
+  // Protocol 2 (HTTP + SSE) has no ping/pong, so the browser POSTs a small "ping" every few seconds.
+  // An SSE stream that has sent nothing for SSE_DEAD_MS is closed (a phone in airplane mode).
+  SSE_DEAD_MS: Number(process.env.SSE_DEAD_MS) || 9000,
+  SSE_SWEEP_MS: 1000,         // how often the server looks for silent SSE streams
   MAX_TEXT: 2000,             // longest chat message we accept (characters)
   MAX_PAYLOAD: 16 * 1024,     // largest WebSocket frame / HTTP body we accept (bytes)
 

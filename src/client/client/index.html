@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>Yapp</title>
+  <link rel="icon" href="img/yapp-logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="img/yapp-icon-180.png">
+
+  <!-- Pixel font for the Minecraft theme (falls back to Courier if there's no internet) -->
+  <!-- media="print" + onload: the stylesheet is fetched without blocking the page, so a hotspot with no internet cannot delay the first render -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet"></noscript>
+
+  <!-- Apply the saved theme immediately so the page doesn't flash the wrong colors -->
+  <script>
+    (function () {
+      let theme = null;
+      try { theme = localStorage.getItem('theme'); } catch {}
+      if (!theme) theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Login / register popup (shown only if there is no saved login) -->
+  <div class="overlay" id="authOverlay">
+    <form class="card" id="authForm">
+      <div class="brand brand-big"><img src="img/yapp-logo.svg" alt="" class="brand-logo">Yapp</div>
+      <h2 id="authTitle">Welcome 👋</h2>
+      <p id="authHint">Log in to see your messages on any device.</p>
+      <input type="text" id="authName" placeholder="Username" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <input type="password" id="authPass" placeholder="Password" maxlength="100" autocomplete="current-password">
+      <div class="form-error" id="authError"></div>
+      <button class="primary" id="authSubmit" type="submit">Log in</button>
+      <button class="link" id="authToggle" type="button">No account yet? Register</button>
+    </form>
+  </div>
+
+  <!-- New group popup -->
+  <div class="overlay hidden" id="groupOverlay">
+    <form class="card" id="groupForm">
+      <h2>New group</h2>
+      <input type="text" id="groupNameInput" placeholder="Group name" maxlength="30" autocomplete="off">
+      <p>Pick who to add (you are added automatically):</p>
+      <div class="pick-list" id="groupMembers"></div>
+      <div class="form-error" id="groupError"></div>
+      <button class="primary" id="groupCreateBtn" type="submit">Create group</button>
+      <button class="link" id="groupCancelBtn" type="button">Cancel</button>
+    </form>
+  </div>
+
+  <div class="app">
+    <header>
+      <div class="logo" id="chatIcon">💬</div>
+      <div class="title">
+        <h1 id="chatTitle">General</h1>
+        <div class="chat-sub" id="chatSub">Everyone</div>
+        <div class="status"><span class="dot" id="dot"></span><span id="status">Connecting...</span></div>
+      </div>
+      <div class="me">
+        <div>You: <b id="me"></b></div>
+        <div class="controls">
+          <select id="themeSelect" aria-label="Theme">
+            <option value="light">☀️ Light</option>
+            <option value="dark">🌙 Dark</option>
+            <option value="minecraft">⛏️ Minecraft</option>
+          </select>
+          <select id="transportSelect" aria-label="Protocol">
+            <option value="ws">🔌 WebSocket</option>
+            <option value="sse">📡 HTTP + SSE</option>
+          </select>
+          <button class="link" onclick="logout()">Log out</button>
+        </div>
+      </div>
+      <button class="users-btn" id="usersBtn" aria-label="Chats and people">
+        👥
+        <span class="badge hidden" id="onlineBadge"></span>
+        <span class="badge unread-badge hidden" id="unreadBadge"></span>
+      </button>
+    </header>
+
+    <div id="log"></div>
+
+    <form class="composer" id="composer">
+      <textarea id="text" rows="1" placeholder="Message everyone..." autocomplete="off"></textarea>
+      <button class="send" id="sendBtn" type="submit" disabled>➤</button>
+    </form>
+  </div>
+
+  <!-- Side panel: General chat + everyone the server knows (tap to chat privately) -->
+  <div class="backdrop" id="backdrop"></div>
+  <aside class="drawer" id="drawer" aria-label="Chats and people">
+    <div class="drawer-head">
+      <h2 class="brand"><img src="img/yapp-logo.svg" alt="" class="brand-logo">Yapp</h2>
+      <button class="close-btn" id="closeDrawer" aria-label="Close">✕</button>
+    </div>
+    <div class="me-devices" id="meDevices"></div>
+    <a class="stats-link" href="/stats" target="_blank" rel="noopener">📊 Server stats</a>
+    <ul id="generalList"></ul>
+    <div class="section-label with-action">
+      <span>Groups</span>
+      <button class="mini-btn" id="newGroupBtn" type="button">＋ New group</button>
+    </div>
+    <ul id="groupList"></ul>
+    <div class="section-label">People · tap to chat privately</div>
+    <ul id="userList"></ul>
+  </aside>
+
+  <!-- Order matters: shared state first, startup (main.js) last -->
+  <script src="js/state.js"></script>
+  <script src="js/connection.js"></script>
+  <script src="js/chat.js"></script>
+  <script src="js/panel.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

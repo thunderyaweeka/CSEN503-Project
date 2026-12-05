@@ -32,7 +32,11 @@ function connectWS() {
 function connectSSE() {
   // Opening the stream IS the join: login token + last message we have go in the URL
   // (EventSource cannot set headers, so the token cannot travel in an Authorization header here)
-  const source = new EventSource('/events?token=' + encodeURIComponent(token) + '&lastSeq=' + lastSeq);
+  // sid = a random id for THIS stream: every POST /send names it (X-Stream-Id), so the server knows which
+  // stream is alive and can close one that goes silent (airplane mode), see sse.js
+  const sid = newId();
+  const source = new EventSource('/events?token=' + encodeURIComponent(token) + '&lastSeq=' + lastSeq + '&sid=' + sid);
+  source.streamId = sid;
   conn = source;
 
   source.onopen = () => {
@@ -105,8 +109,9 @@ function switchTransport() {
 // so reconnect right away; join + lastSeq then brings the missed messages without a refresh.
 window.addEventListener('online', () => { if (conn) handleClosed(conn); });
 
-// Every 10 s check the link: WebSocket also sends a ping; SSE relies on the server's keep-alive events.
-// If the server has said nothing for 25 s, the link is dead.
+// Every HEARTBEAT_MS check the link and prove we are alive:
+//   WebSocket: send a ping, the server answers pong.   SSE: POST a ping, see pingSSE().
+// If the server has said nothing for DEAD_AFTER_MS, the link is dead.
 function startHeartbeat(handle) {
   clearInterval(hbTimer);
   hbTimer = setInterval(() => {
@@ -115,16 +120,36 @@ function startHeartbeat(handle) {
       handleClosed(handle);    // the browser may take minutes to notice a dead link itself
       return;
     }
-    if (transport === 'ws' && handle.readyState === WebSocket.OPEN) {
-      handle.send(JSON.stringify({ type: 'ping' }));
-    }
+    if (handle.readyState !== 1) return;   // 1 = OPEN for both WebSocket and EventSource
+    if (handle.streamId) pingSSE(handle);
+    else handle.send(JSON.stringify({ type: 'ping' }));
   }, HEARTBEAT_MS);
+}
+
+// Protocol 2 has no ping frame, so the "I am still here" goes up as a tiny POST. The server uses it to
+// notice a phone that vanished (it closes streams that stay silent), and answers 503 if it already
+// closed ours, which tells us to reconnect straight away instead of waiting for the silence timer.
+function pingSSE(handle) {
+  fetch('/send', { method: 'POST', headers: sendHeaders(handle), body: JSON.stringify({ type: 'ping' }) })
+    .then(r => {
+      if (handle !== conn) return;
+      if (r.status === 503) handleClosed(handle);
+      else if (r.status === 401) forceLogout('Your login expired. Please log in again.');
+    })
+    .catch(() => {});   // no network: nothing to do, the silence timer closes the link
 }
 
 // ---------- Login token ----------
 // Headers for the HTTP requests that need to prove who we are (POST /send, GET /me, POST /logout)
 function authHeaders() {
   return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
+}
+
+// Headers for POST /send on Protocol 2: who is sending (token) and over which open stream (stream id)
+function sendHeaders(handle = conn) {
+  const h = authHeaders();
+  if (handle && handle.streamId) h['X-Stream-Id'] = handle.streamId;
+  return h;
 }
 
 // An EventSource cannot see the HTTP status of a failed connection, so after any drop we ask /me:
@@ -155,7 +180,7 @@ function transmit(item) {
 function postChat(item) {
   fetch('/send', {
     method: 'POST',
-    headers: authHeaders(),      // the token says who is sending: the body carries no username
+    headers: sendHeaders(),      // the token says who is sending: the body carries no username
     body: JSON.stringify({ id: item.id, text: item.text, to: item.to, group: item.group }),
   })
     .then(r => {
@@ -184,7 +209,7 @@ function requestGroup(name, members) {
   if (transport === 'ws') { conn.send(JSON.stringify(msg)); return; }
   fetch('/send', {
     method: 'POST',
-    headers: authHeaders(),
+    headers: sendHeaders(),
     body: JSON.stringify(msg),
   })
     .then(r => r.json())
