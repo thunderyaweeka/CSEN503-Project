@@ -28,47 +28,103 @@
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 }
-[data-theme="light"] {
-  --bg: #eceef7;
-  --header: #ffffff;
-  --panel: #ffffff;
-  --text: #1d1f2b;
-  --muted: #8a8fa3;
-  --accent: #5b5bf7;
-  --accent-text: #ffffff;
-  --bubble: #ffffff;
-  --bubble-text: #1d1f2b;
-  --border: #e5e7f0;
-  --shadow: 0 1px 2px rgba(20, 20, 50, 0.08);
-  --system-text: #8a8fa3;
-  --hover: #f1f2f9;
-  --unread-bar: rgba(91, 91, 247, 0.12);
-  --tick: rgba(255, 255, 255, 0.72);       /* ticks on my (coloured) bubbles */
-  --tick-read: #4fe0ff;
-  --tick-panel: #9aa0b5;                   /* ticks in the chat list */
-  --tick-read-panel: #2b8be0;
-  --online-text: #16a34a;
-}
+/* ---- Soft UI themes (dark = the main look, light = the same design in white) ----
+   Both share the blue and the "raised / sunken" surfaces: a light edge on one side and a soft shadow
+   on the other make buttons and bubbles look pressed out of (or into) the screen. The rules that use these
+   variables are in the SOFT UI section at the end of this file. */
 [data-theme="dark"] {
-  --bg: #0f1117;
-  --header: #171a23;
-  --panel: #171a23;
-  --text: #e9eaf0;
-  --muted: #7d8296;
-  --accent: #6c6cff;
+  --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --r-big: 22px; --r-small: 6px;
+  --ink-l: 68%;                      /* lightness of coloured sender names (text) */
+  --bg: #1f1f21;
+  --header: transparent;
+  --panel: #202328;
+  --text: #f1f4f7;
+  --muted: #9aa2aa;
+  --accent: #0a84d6;                 /* flat blue (focus rings, switches) */
+  --accent-ink: #3db3ff;             /* blue used as TEXT on the dark surfaces */
   --accent-text: #ffffff;
-  --bubble: #222634;
-  --bubble-text: #e9eaf0;
-  --border: #272b38;
+  --bubble: #25292e;
+  --bubble-text: #eef1f4;
+  --border: rgba(255, 255, 255, 0.07);
   --shadow: none;
-  --system-text: #7d8296;
-  --hover: #1e2230;
-  --unread-bar: rgba(108, 108, 255, 0.18);
-  --tick: rgba(255, 255, 255, 0.8);
-  --tick-read: #4fe0ff;
-  --tick-panel: #7d8296;
-  --tick-read-panel: #4aa8ff;
+  --system-text: #9aa2aa;
+  --hover: rgba(255, 255, 255, 0.05);
+  --unread-bar: rgba(10, 140, 235, 0.10);
+  --tick: rgba(255, 255, 255, 0.85);
+  --tick-read: #7df3ff;
+  --tick-panel: #7b838b;
+  --tick-read-panel: #3db3ff;
   --online-text: #4ade80;
+  /* soft-UI surfaces */
+  --side-bg: linear-gradient(180deg, #2c3238 0%, #1c1f23 52%, #15171a 100%);
+  --pane-bg: linear-gradient(180deg, #2a2f35 0%, #1b1e22 50%, #141619 100%);
+  --surface: linear-gradient(145deg, #2b3036, #1d2024);
+  --surface-flat: #1f2227;
+  --bubble-grad: linear-gradient(145deg, #2a2f35, #202328);
+  --field-bg: #191b1f;
+  --sink-bg: rgba(0, 0, 0, 0.20);
+  --edge: 1px solid rgba(255, 255, 255, 0.06);
+  --raise: 8px 8px 18px rgba(0, 0, 0, 0.50), -4px -4px 12px rgba(255, 255, 255, 0.035);
+  --raise-sm: 4px 4px 10px rgba(0, 0, 0, 0.50), -2px -2px 7px rgba(255, 255, 255, 0.035);
+  --sink: inset 3px 3px 8px rgba(0, 0, 0, 0.55), inset -2px -2px 6px rgba(255, 255, 255, 0.035);
+  --sink-sm: inset 2px 2px 4px rgba(0, 0, 0, 0.50), inset -1px -1px 3px rgba(255, 255, 255, 0.04);
+  --float: 0 18px 44px rgba(0, 0, 0, 0.55), 6px 6px 14px rgba(0, 0, 0, 0.40), -3px -3px 10px rgba(255, 255, 255, 0.04);
+  --ring-side: #22262b;
+  --ring-head: #262b30;
+  --page-glow: radial-gradient(900px 520px at 12% -12%, rgba(0, 132, 230, 0.12), transparent 60%),
+               radial-gradient(760px 520px at 100% 112%, rgba(0, 132, 230, 0.08), transparent 60%);
+  --knob: linear-gradient(145deg, #e9edf1, #b9c0c7);
+}
+[data-theme="light"] {
+  --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --r-big: 22px; --r-small: 6px;
+  --ink-l: 34%;
+  --bg: #e3e7ed;
+  --header: transparent;
+  --panel: #edf0f5;
+  --text: #1c2430;
+  --muted: #566272;
+  --accent: #0a84d6;
+  --accent-ink: #0a6fbe;
+  --accent-text: #ffffff;
+  --bubble: #f1f4f8;
+  --bubble-text: #1c2430;
+  --border: rgba(20, 30, 50, 0.09);
+  --shadow: none;
+  --system-text: #566272;
+  --hover: rgba(20, 40, 80, 0.05);
+  --unread-bar: rgba(10, 132, 214, 0.10);
+  --tick: rgba(255, 255, 255, 0.88);
+  --tick-read: #7df3ff;
+  --tick-panel: #8793a2;
+  --tick-read-panel: #0a84d6;
+  --online-text: #14692f;
+  --side-bg: linear-gradient(180deg, #fafbfd 0%, #eef1f6 50%, #e4e8ee 100%);
+  --pane-bg: linear-gradient(180deg, #f7f9fc 0%, #ebeef3 55%, #e2e6ec 100%);
+  --surface: linear-gradient(145deg, #ffffff, #e8ecf2);
+  --surface-flat: #eef1f6;
+  --bubble-grad: linear-gradient(145deg, #ffffff, #edf0f5);
+  --field-bg: #e8ecf1;
+  --sink-bg: rgba(20, 40, 80, 0.045);
+  --edge: 1px solid rgba(255, 255, 255, 0.85);
+  --raise: 8px 8px 18px #c3c9d4, -7px -7px 16px #ffffff;
+  --raise-sm: 4px 4px 9px #c9ced8, -3px -3px 8px #ffffff;
+  --sink: inset 3px 3px 7px #c6ccd7, inset -3px -3px 7px #ffffff;
+  --sink-sm: inset 2px 2px 4px #cbd0da, inset -2px -2px 4px #ffffff;
+  --float: 0 18px 40px rgba(40, 60, 100, 0.22), 5px 5px 12px #c5cbd6, -4px -4px 12px #ffffff;
+  --ring-side: #eef1f5;
+  --ring-head: #f0f3f7;
+  --page-glow: radial-gradient(900px 520px at 12% -12%, rgba(0, 132, 230, 0.10), transparent 60%),
+               radial-gradient(760px 520px at 100% 112%, rgba(0, 132, 230, 0.07), transparent 60%);
+  --knob: linear-gradient(145deg, #ffffff, #dfe4ea);
+}
+/* The blue is the same in both soft themes */
+[data-theme="dark"], [data-theme="light"] {
+  --blue-grad: linear-gradient(145deg, #0879c8 0%, #0061ad 100%);                       /* behind text: white on it is 4.6+ to 6.3 : 1 */
+  --blue-orb: linear-gradient(145deg, #12a8ff 0%, #0077c4 55%, #0061ad 100%);           /* icon buttons: the bright reference blue */
+  --blue-glow: 0 8px 22px rgba(0, 132, 230, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  --blue-glow-sm: 0 5px 14px rgba(0, 119, 196, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 [data-theme="minecraft"] {
   --font: "Press Start 2P", "Courier New", monospace;
@@ -202,6 +258,21 @@ select {
   cursor: pointer;
 }
 [data-theme="minecraft"] select { border-radius: 0; }
+/* On / off switch (the sound setting) */
+.switch {
+  appearance: none; -webkit-appearance: none;
+  width: 42px; height: 24px; flex-shrink: 0;
+  border-radius: var(--r-pill);
+  background: var(--border); border: var(--border-w) solid var(--border);
+  position: relative; cursor: pointer; transition: background 0.15s;
+}
+.switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px;
+  width: 18px; height: 18px; border-radius: var(--r-pill);
+  background: #fff; transition: transform 0.15s;
+}
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(18px); }
 
 /* connection status line */
 .conn {
@@ -243,6 +314,7 @@ select {
 }
 .chat-preview .ticks { color: var(--tick-panel); }
 .chat-preview .ticks[data-status="read"] { color: var(--tick-read-panel); }
+.typing-text { color: var(--online-text); font-weight: 600; }
 .has-unread .chat-time { color: var(--accent); font-weight: 700; }
 [data-theme="minecraft"] .has-unread .chat-time { color: var(--online-text); }
 .has-unread .chat-preview { color: var(--text); font-weight: 600; }
@@ -285,9 +357,9 @@ select {
   font-size: 0.8em; color: var(--muted); margin-top: 2px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.chat-sub.is-online { color: var(--online-text); font-weight: 600; }
+.chat-sub.is-online, .chat-sub.is-typing { color: var(--online-text); font-weight: 600; }
 [data-theme="minecraft"] .chat-sub { color: #ffffff; }
-[data-theme="minecraft"] .chat-sub.is-online { color: var(--online-text); }
+[data-theme="minecraft"] .chat-sub.is-online, [data-theme="minecraft"] .chat-sub.is-typing { color: var(--online-text); }
 .back-btn {
   display: none;                        /* only on phones */
   align-items: center; gap: 2px;
@@ -310,19 +382,24 @@ select {
   padding: 14px 16px;
   display: flex; flex-direction: column; gap: 8px;
 }
-.row { display: flex; gap: 8px; align-items: flex-end; max-width: min(78%, 640px); }
+.row { position: relative; display: flex; gap: 8px; align-items: flex-end; max-width: min(78%, 640px); }
 .row.mine { align-self: flex-end; flex-direction: row-reverse; }
 .row.pending { opacity: 0.65; }          /* a message we sent that the server has not confirmed yet */
 .mine .avatar { display: none; }
 /* In a private chat everybody knows who is who, so no names or avatars (like WhatsApp) */
 #log[data-kind="private"] .avatar, #log[data-kind="private"] .name { display: none; }
+/* Messages in a row from one person stack tightly: only the first one shows the avatar and name */
+.row.grouped { margin-top: -5px; }
+.row.grouped .name { display: none; }
+.row.grouped .avatar { visibility: hidden; }
 .bubble {
+  position: relative;
   background: var(--bubble);
   color: var(--bubble-text);
   border: var(--border-w) solid var(--border);
   box-shadow: var(--shadow), var(--bevel);
   padding: 7px 11px 5px;
-  border-radius: var(--r-big) var(--r-big) var(--r-big) var(--r-small);
+  border-radius: var(--r-small) var(--r-big) var(--r-big) var(--r-big);   /* the "tail" corner sits on the first bubble of a run */
   overflow-wrap: anywhere;
   line-height: 1.45;
   min-width: 78px;
@@ -333,9 +410,10 @@ select {
 .mine .bubble {
   background: var(--accent);
   color: var(--accent-text);
-  border-radius: var(--r-big) var(--r-big) var(--r-small) var(--r-big);
+  border-radius: var(--r-big) var(--r-small) var(--r-big) var(--r-big);
   --tick-now: var(--tick);
 }
+.row.grouped .bubble, .row.grouped.mine .bubble { border-radius: var(--r-big); }
 [data-theme="light"] .mine .bubble,
 [data-theme="dark"] .mine .bubble { border-color: transparent; }
 .name { font-size: 0.8em; font-weight: 650; margin-bottom: 3px; }
@@ -361,12 +439,141 @@ select {
 }
 [data-theme="minecraft"] .empty-chat { color: #ffffff; background: rgba(0, 0, 0, 0.55); }
 
+/* "Today" / "Yesterday" pill between days */
+.day-sep {
+  align-self: center;
+  font-size: 0.75em; font-weight: 600;
+  color: var(--system-text);
+  background: var(--panel);
+  border: var(--border-w) solid var(--border);
+  box-shadow: var(--shadow);
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  margin: 8px 0 2px;
+}
+[data-theme="minecraft"] .day-sep { background: rgba(0, 0, 0, 0.55); }
+
 /* ---------- The ticks: clock = sending, 1 = sent, 2 = delivered, 2 blue = seen ---------- */
 .ticks { display: inline-flex; align-items: center; height: 14px; color: var(--tick-now, var(--tick)); flex-shrink: 0; }
 .ticks svg { height: 100%; width: auto; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
 .ticks[data-status="pending"] svg { stroke-width: 1.4; }
 .mine .ticks[data-status="read"] { color: var(--tick-read); }
 .ticks[data-status="read"] { opacity: 1; }
+
+/* ---------- Replies: the quote inside a bubble ---------- */
+.quote {
+  border-left: 3px solid var(--q, var(--accent));
+  background: rgba(0, 0, 0, 0.07);
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: 2px 0 5px;
+  cursor: pointer;
+  overflow: hidden;
+  font-size: 0.85em;
+}
+[data-theme="minecraft"] .quote { border-radius: 0; background: rgba(0, 0, 0, 0.3); }
+.mine .quote { background: rgba(255, 255, 255, 0.18); }
+.quote-name { font-weight: 700; font-size: 0.92em; }
+.mine .quote-name { color: #fff !important; }
+.quote-text {
+  opacity: 0.85; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+/* the original message flashes when you tap its quote */
+.row.flash .bubble { animation: flash 1.4s ease; }
+@keyframes flash {
+  0%, 55% { box-shadow: 0 0 0 4px var(--accent); }
+  100%    { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* ---------- Reactions: the little pills under a message ---------- */
+.reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.chip {
+  font-size: 0.8em; line-height: 1; padding: 3px 7px;
+  border-radius: var(--r-pill);
+  border: var(--border-w) solid var(--border);
+  background: rgba(0, 0, 0, 0.06);
+  cursor: pointer; text-shadow: none;
+}
+.chip.me { border-color: var(--accent); background: rgba(91, 91, 247, 0.16); }
+.mine .chip { background: rgba(255, 255, 255, 0.2); border-color: rgba(255, 255, 255, 0.35); }
+.mine .chip.me { background: rgba(255, 255, 255, 0.42); border-color: #fff; }
+[data-theme="minecraft"] .chip.me { background: rgba(0, 0, 0, 0.35); border-color: #fff; }
+
+/* ---------- The message menu (reactions, Reply, Copy) ---------- */
+.msg-menu-btn {
+  position: absolute; top: 3px; right: 4px;
+  width: 22px; height: 22px;
+  display: grid; place-items: center;
+  border: none; border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.12);
+  color: inherit; cursor: pointer;
+  opacity: 0;
+}
+.msg-menu-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.msg-menu-btn:focus-visible { opacity: 1; }
+@media (hover: hover) { .bubble:hover .msg-menu-btn { opacity: 0.9; } }
+.msg-menu {
+  position: fixed; z-index: 40;
+  min-width: 250px; padding: 6px;
+  background: var(--panel); color: var(--text); text-shadow: none;
+  border: var(--border-w) solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(10, 12, 30, 0.3), var(--bevel);
+  display: flex; flex-direction: column; gap: 2px;
+}
+[data-theme="minecraft"] .msg-menu { border-radius: 0; }
+.menu-reacts { display: flex; justify-content: space-between; padding: 2px 2px 6px; margin-bottom: 2px; border-bottom: 1px solid var(--border); }
+.react-btn {
+  font-size: 1.5em; line-height: 1;
+  width: 38px; height: 38px;
+  border: none; border-radius: var(--r-pill);
+  background: none; cursor: pointer;
+  transition: transform 0.1s;
+}
+.react-btn:hover { background: var(--hover); transform: scale(1.15); }
+.react-btn.on { background: var(--hover); box-shadow: inset 0 0 0 2px var(--accent); }
+.menu-action {
+  text-align: left; padding: 9px 12px;
+  border: none; border-radius: 8px;
+  background: none; cursor: pointer;
+}
+.menu-action:hover { background: var(--hover); }
+
+/* swipe right on a message (phones) */
+.row.swiping::before {
+  content: "↩"; position: absolute; left: -36px; top: 50%; transform: translateY(-50%);
+  width: 28px; height: 28px; border-radius: var(--r-pill);
+  display: grid; place-items: center;
+  background: var(--panel); border: var(--border-w) solid var(--border);
+  color: var(--muted); opacity: 0.7;
+}
+.row.swiping.ready::before { color: var(--accent); opacity: 1; }
+
+/* ---------- The banner for a new message in another chat ---------- */
+.toast {
+  position: fixed; z-index: 50;
+  top: calc(10px + var(--safe-top)); left: 50%; transform: translateX(-50%);
+  width: min(92vw, 380px);
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px;
+  background: var(--panel); color: var(--text); text-shadow: none;
+  border: var(--border-w) solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 8px 28px rgba(10, 12, 30, 0.3), var(--bevel);
+  cursor: pointer;
+  animation: toast-in 0.2s ease;
+}
+[data-theme="minecraft"] .toast { border-radius: 0; }
+.toast-body { min-width: 0; }
+.toast-title { font-weight: 700; font-size: 0.9em; }
+.toast-text { font-size: 0.85em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* On a wide screen the banner sits in the top-right corner, below the chat header, instead of covering it */
+@media (min-width: 800px) {
+  .toast { left: auto; right: 18px; top: calc(76px + var(--safe-top)); transform: none; animation-name: toast-in-wide; }
+  @keyframes toast-in-wide { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+}
 
 /* ---------- The "N unread messages" bar ---------- */
 .unread-divider {
@@ -407,7 +614,17 @@ select {
 }
 .back-btn .badge { align-self: center; }
 
-/* ---------- Input bar ---------- */
+/* ---------- "Replying to ..." bar + input bar ---------- */
+.reply-bar {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 8px 8px 14px;
+  background: var(--panel);
+  border-top: var(--border-w) solid var(--border);
+}
+.reply-body { flex: 1; min-width: 0; border-left: 3px solid var(--accent); padding-left: 10px; }
+.reply-name { font-size: 0.8em; font-weight: 700; }
+.reply-text { font-size: 0.85em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reply-bar:not(.hidden) + .composer { border-top: none; }
 .composer {
   display: flex; gap: 8px; align-items: flex-end;
   padding: 8px 10px calc(8px + var(--safe-bottom));
@@ -537,10 +754,126 @@ input[type="text"]:focus, input[type="password"]:focus { border-color: var(--acc
   #log { padding: 12px; }
   .unread-divider { margin: 6px -12px; }
 }
-/* On a touch screen the keyboard must not zoom the page in: inputs need at least 16px */
+/* On a touch screen: the keyboard must not zoom the page in (inputs need 16px), and a long press must open
+   the message menu instead of selecting text (the menu has a Copy button) */
 @media (pointer: coarse) {
   #text, input[type="text"], input[type="password"], select { font-size: 16px; }
+  .bubble { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .msg-menu-btn { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-pane, body { transition: none !important; }
+  .toast, .row.flash .bubble { animation: none !important; }
+}
+
+
+/* =========================================================================
+   SOFT UI (dark + light)
+   Raised = pressed out of the screen (a light edge on one side, a soft shadow on the other).
+   Sunken = pressed into it. Blue = the one colour that glows. Minecraft is not touched by anything below.
+   ========================================================================= */
+
+/* ---- Brand + slogans (shown in every theme) ---- */
+.brand-text { display: flex; flex-direction: column; line-height: 1.05; min-width: 0; }
+.brand-tag { font-size: 0.62em; font-weight: 500; letter-spacing: 0.02em; color: var(--muted); white-space: nowrap; }
+.brand-name { font-size: 1.28em; font-weight: 800; letter-spacing: -0.02em; }
+[data-theme="minecraft"] .brand-tag { display: none; }
+.slogan { text-align: center; line-height: 1.12; margin: -2px 0 2px; }
+.slogan-main { font-size: 2.05em; font-weight: 300; letter-spacing: -0.025em; }
+.slogan-main b { font-weight: 800; color: var(--accent-ink, var(--accent)); }
+.slogan-sub { margin-top: 8px; min-height: 1.4em; font-size: 0.92em; color: var(--muted); transition: opacity 0.35s ease; }
+.slogan-sub.fade { opacity: 0; }
+[data-theme="minecraft"] .slogan-main { font-size: 1.2em; font-weight: 400; }
+[data-theme="minecraft"] .slogan-sub { line-height: 1.5; }
+/* empty chats: a headline and a smaller line under it */
+.empty-title { font-size: 1.35em; font-weight: 300; letter-spacing: -0.02em; color: var(--text); margin-bottom: 6px; }
+.empty-sub { font-size: 0.9em; color: var(--muted); }
+[data-theme="minecraft"] .empty-title { font-size: 1.1em; font-weight: 400; line-height: 1.5; }
+
+/* ---- Page + panes ---- */
+:is([data-theme="dark"], [data-theme="light"]) body { background-image: var(--page-glow); }
+:is([data-theme="dark"], [data-theme="light"]) .sidebar { background: var(--side-bg); border-right: none; --ring: var(--ring-side); }
+:is([data-theme="dark"], [data-theme="light"]) .chat-pane { background: var(--pane-bg); }
+:is([data-theme="dark"], [data-theme="light"]) .chat-header { --ring: var(--ring-head); }
+:is([data-theme="dark"], [data-theme="light"]) .side-head, :is([data-theme="dark"], [data-theme="light"]) .chat-header { background: transparent; border-bottom: none; box-shadow: none; }
+:is([data-theme="dark"], [data-theme="light"]) .conn { border-bottom: none; padding: 2px 22px 8px; }
+:is([data-theme="dark"], [data-theme="light"]) .brand-big { color: var(--text); }
+:is([data-theme="dark"], [data-theme="light"]) .title h1 { font-weight: 700; letter-spacing: -0.01em; }
+
+/* ---- Raised round buttons + avatars ---- */
+:is([data-theme="dark"], [data-theme="light"]) .icon-btn { background: var(--surface); border: var(--edge); box-shadow: var(--raise-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .icon-btn:hover { background: var(--surface); filter: brightness(1.1); }
+:is([data-theme="dark"], [data-theme="light"]) .icon-btn:active { box-shadow: var(--sink-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .avatar { border: var(--edge); box-shadow: var(--raise-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .avatar::after {                  /* a soft highlight across the coloured circle */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 48%, rgba(0, 0, 0, 0.16));
+}
+:is([data-theme="dark"], [data-theme="light"]) .presence { z-index: 1; }
+:is([data-theme="dark"], [data-theme="light"]) .general-icon { background: var(--blue-orb) !important; box-shadow: var(--blue-glow-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .back-btn { color: var(--text); }
+
+/* ---- Chat list ---- */
+:is([data-theme="dark"], [data-theme="light"]) .chat-row { border-radius: 22px; margin: 3px 10px; padding: 10px 12px; }
+:is([data-theme="dark"], [data-theme="light"]) .chat-row + .chat-row { border-top: none; }
+:is([data-theme="dark"], [data-theme="light"]) .chat-row:hover { background: var(--hover); }
+:is([data-theme="dark"], [data-theme="light"]) .section-label { padding-left: 24px; }
+:is([data-theme="dark"], [data-theme="light"]) .has-unread .chat-time { color: var(--accent-ink); }
+:is([data-theme="dark"], [data-theme="light"]) .unread, :is([data-theme="dark"], [data-theme="light"]) .badge { background: var(--blue-grad); box-shadow: var(--blue-glow-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .menu-link { color: var(--accent-ink); }
+
+/* ---- Messages ---- */
+:is([data-theme="dark"], [data-theme="light"]) .bubble { background: var(--bubble-grad); border: var(--edge); box-shadow: var(--raise-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .mine .bubble { background: var(--blue-grad); border-color: rgba(255, 255, 255, 0.16); box-shadow: var(--blue-glow-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .system, :is([data-theme="dark"], [data-theme="light"]) .day-sep { background: var(--sink-bg); border: none; box-shadow: var(--sink-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .quote { background: var(--sink-bg); border-radius: 10px; }
+:is([data-theme="dark"], [data-theme="light"]) .mine .quote { background: rgba(0, 35, 80, 0.28); }
+:is([data-theme="dark"], [data-theme="light"]) .chip { background: var(--sink-bg); border: none; box-shadow: var(--sink-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .chip.me { box-shadow: 0 0 0 1.5px var(--accent), 0 0 12px rgba(0, 132, 230, 0.40); }
+:is([data-theme="dark"], [data-theme="light"]) .mine .chip { background: rgba(0, 35, 80, 0.30); box-shadow: none; }
+:is([data-theme="dark"], [data-theme="light"]) .mine .chip.me { box-shadow: 0 0 0 1.5px #fff; background: rgba(0, 35, 80, 0.42); }
+:is([data-theme="dark"], [data-theme="light"]) .msg-menu-btn { background: var(--sink-bg); }
+:is([data-theme="dark"], [data-theme="light"]) .mine .msg-menu-btn { background: rgba(0, 35, 80, 0.32); }
+:is([data-theme="dark"], [data-theme="light"]) .unread-divider span { background: var(--surface-flat); border: none; box-shadow: var(--raise-sm); color: var(--accent-ink); }
+:is([data-theme="dark"], [data-theme="light"]) .empty-chat { color: var(--muted); }
+:is([data-theme="dark"], [data-theme="light"]) .jump-btn { background: var(--surface); border: var(--edge); box-shadow: var(--raise-sm); color: var(--accent-ink); }
+
+/* ---- Floating things: menus, banner, dialogs ---- */
+:is([data-theme="dark"], [data-theme="light"]) .menu, :is([data-theme="dark"], [data-theme="light"]) .msg-menu, :is([data-theme="dark"], [data-theme="light"]) .toast { background: var(--surface); border: var(--edge); box-shadow: var(--float); border-radius: 22px; }
+:is([data-theme="dark"], [data-theme="light"]) .react-btn:hover { background: var(--surface); box-shadow: var(--raise-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .react-btn.on { background: transparent; box-shadow: var(--sink-sm), 0 0 0 1.5px var(--accent); }
+:is([data-theme="dark"], [data-theme="light"]) .menu-reacts { border-bottom-color: var(--border); }
+:is([data-theme="dark"], [data-theme="light"]) .card { background: var(--surface); border: var(--edge); box-shadow: var(--float); border-radius: 34px; padding: 30px 26px; }
+:is([data-theme="dark"], [data-theme="light"]) #authOverlay { background: var(--page-glow), var(--bg); }
+:is([data-theme="dark"], [data-theme="light"]) .overlay { backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+:is([data-theme="dark"], [data-theme="light"]) #authForm h2 { font-size: 1.05em; font-weight: 700; margin-top: 2px; }
+:is([data-theme="dark"], [data-theme="light"]) .pick-list { background: var(--field-bg); border: none; box-shadow: var(--sink-sm); border-radius: 16px; }
+
+/* ---- Inputs (sunken) and buttons (glowing blue) ---- */
+:is([data-theme="dark"], [data-theme="light"]) .composer { background: transparent; border-top: none; padding: 8px 14px calc(12px + var(--safe-bottom)); gap: 10px; }
+:is([data-theme="dark"], [data-theme="light"]) #text, :is([data-theme="dark"], [data-theme="light"]) input[type="text"], :is([data-theme="dark"], [data-theme="light"]) input[type="password"] { background: var(--field-bg); border: none; box-shadow: var(--sink); }
+:is([data-theme="dark"], [data-theme="light"]) #text:focus, :is([data-theme="dark"], [data-theme="light"]) input[type="text"]:focus, :is([data-theme="dark"], [data-theme="light"]) input[type="password"]:focus { box-shadow: var(--sink), 0 0 0 1.5px var(--accent); }
+:is([data-theme="dark"], [data-theme="light"]) #text { border-radius: 26px; padding: 12px 18px; }
+:is([data-theme="dark"], [data-theme="light"]) input[type="text"], :is([data-theme="dark"], [data-theme="light"]) input[type="password"] { padding: 14px 20px; }
+:is([data-theme="dark"], [data-theme="light"]) .reply-bar { background: var(--sink-bg); border: none; box-shadow: var(--sink-sm); border-radius: 20px; margin: 0 14px 4px; padding: 8px 6px 8px 14px; }
+:is([data-theme="dark"], [data-theme="light"]) .reply-bar:not(.hidden) + .composer { border-top: none; }
+:is([data-theme="dark"], [data-theme="light"]) .send { width: 50px; height: 50px; background: var(--blue-orb); border: 1px solid rgba(255, 255, 255, 0.20); box-shadow: var(--blue-glow); }
+:is([data-theme="dark"], [data-theme="light"]) .send:hover:not(:disabled) { filter: brightness(1.08); }
+:is([data-theme="dark"], [data-theme="light"]) .send:active:not(:disabled) { transform: translateY(1px); box-shadow: var(--blue-glow-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .send:disabled { background: var(--surface); color: var(--muted); border: var(--edge); box-shadow: var(--raise-sm); opacity: 1; }
+:is([data-theme="dark"], [data-theme="light"]) .primary { background: var(--blue-grad); border: 1px solid rgba(255, 255, 255, 0.20); box-shadow: var(--blue-glow); padding: 14px; font-weight: 700; letter-spacing: 0.01em; }
+:is([data-theme="dark"], [data-theme="light"]) .primary:hover:not(:disabled) { filter: brightness(1.08); }
+:is([data-theme="dark"], [data-theme="light"]) .primary:active:not(:disabled) { transform: translateY(1px); }
+:is([data-theme="dark"], [data-theme="light"]) select { background: var(--surface-flat); border: none; box-shadow: var(--sink-sm); border-radius: 12px; padding: 7px 10px; }
+:is([data-theme="dark"], [data-theme="light"]) select option { background: var(--surface-flat); color: var(--text); }
+:is([data-theme="dark"], [data-theme="light"]) .switch { background: var(--field-bg); border: none; box-shadow: var(--sink-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .switch::after { background: var(--knob); box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35); }
+:is([data-theme="dark"], [data-theme="light"]) .switch:checked { background: var(--blue-grad); box-shadow: var(--blue-glow-sm); }
+:is([data-theme="dark"], [data-theme="light"]) .switch:checked::after { background: #ffffff; }
+
+/* ---- Wide screens: the chat list and the open chat are two floating cards on the page, like the reference ---- */
+@media (min-width: 800px) {
+  :is([data-theme="dark"], [data-theme="light"]) .app { padding: 16px; gap: 16px; }
+  :is([data-theme="dark"], [data-theme="light"]) .sidebar, :is([data-theme="dark"], [data-theme="light"]) .chat-pane { border-radius: 34px; border: var(--edge); box-shadow: var(--raise); overflow: hidden; }
+  :is([data-theme="dark"], [data-theme="light"]) .chat-row.active { background: var(--sink-bg); box-shadow: var(--sink); }
 }

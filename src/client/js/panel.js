@@ -31,7 +31,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleMenu
 
 // ---------- The chat list ----------
 // One row. Chats show the last message, its time, the ticks (if it is mine) and the unread count;
-// people you have not written to yet show their online state.
+// people you have not written to yet show their online state. While someone types, the preview says so.
 function chatRow({ key, label, avatar, last, subtitle, offline }) {
   const li = document.createElement('li');
   const count = unread.get(key) || 0;
@@ -60,7 +60,13 @@ function chatRow({ key, label, avatar, last, subtitle, offline }) {
   bottom.className = 'chat-bottom';
   const preview = document.createElement('span');
   preview.className = 'chat-preview';
-  if (last) {
+  const typing = typingLabel(key);
+  if (typing) {
+    const t = document.createElement('span');
+    t.className = 'typing-text';
+    t.textContent = typing;
+    preview.appendChild(t);
+  } else if (last) {
     if (last.type === 'chat' && last.from === username) {          // my message: show its ticks, like WhatsApp
       const ticks = document.createElement('span');
       ticks.className = 'ticks';
@@ -135,7 +141,7 @@ function renderUsers() {
   if (others.length === 0 && withChat.size === 0 && users.length <= 1) {
     const li = document.createElement('li');
     li.className = 'empty';
-    li.textContent = 'Nobody else has joined yet';
+    li.textContent = 'Nobody else is here yet. Invite a friend and start yapping.';
     peopleList.appendChild(li);
     document.getElementById('peopleLabel').classList.remove('hidden');
   }

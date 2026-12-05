@@ -1,8 +1,11 @@
-// chat.js - conversations: receiving, switching chats, drawing messages, ticks, the "unread messages" bar
+// chat.js - conversations: receiving, switching chats, drawing messages, ticks, the "unread messages" bar,
+// day separators and message grouping
 // (classic script: shares globals with the other files in client/js; load order is set in index.html)
+// Typing, reactions, replies and alerts live in extras.js.
 
 const jumpBtn = document.getElementById('jumpBtn');
 const NEAR_BOTTOM_PX = 80;     // closer than this to the end of the log = "at the bottom"
+const GROUP_MS = 5 * 60 * 1000;   // messages from one person less than 5 minutes apart stack together
 
 let divider = null;            // the "N unread messages" bar inside the open chat (or null)
 let unseenBelow = 0;           // new messages that arrived while you were scrolled up reading old ones
@@ -34,9 +37,12 @@ function receive(msg) {
   if (!chats.has(key)) chats.set(key, []);
   chats.get(key).push(msg);
   scheduleDeliveredAck();           // our app now holds it: the sender's ticks can go to "delivered"
-  if (!historyLoaded) return;       // first load: afterHistory() draws everything and counts what is unread
 
   const incoming = msg.type === 'chat' && msg.from !== username;
+  if (incoming) clearTyping(key, msg.from);   // the message has landed, so "typing..." is over
+  if (!historyLoaded) return;       // first load: afterHistory() draws everything and counts what is unread
+
+  const fresh = incoming && msg.seq > (readUpTo.get(key) || 0);   // not already seen on another device
   if (key === activeChat) {
     const viewing = viewingChat();
     const stick = !incoming || (viewing && nearBottom());   // own messages always scroll; others only if you are at the bottom
@@ -49,10 +55,11 @@ function receive(msg) {
       if (stick) markRead(key);
       else { unseenBelow++; updateJump(); }                  // you are reading old messages: do not claim "seen" yet
     }
-  } else if (incoming && msg.seq > (readUpTo.get(key) || 0)) {
+  } else if (fresh) {
     unread.set(key, (unread.get(key) || 0) + 1);
   }
   scheduleRender();
+  if (fresh) { if (alertBatch) alertBatch.push(msg); else notifyIncoming([msg]); }   // sound, vibration, banner
 }
 
 // First history is in: count what is unread in every chat, then draw the open chat
@@ -190,6 +197,8 @@ function openChat(key, opts = {}) {
     if (!touchScreen) document.getElementById('text').focus();
     return;
   }
+  stopTyping();                                // we may have been typing into the chat we are leaving
+  if (key !== activeChat) cancelReply();       // a reply belongs to ONE chat
   activeChat = key;
   divider = null;
   unseenBelow = 0;
@@ -205,7 +214,7 @@ function openChat(key, opts = {}) {
   let unseen = 0;
   list.forEach(m => {
     if (m.type === 'chat' && m.from !== username && m.seq > cursor) {
-      if (!divider) { divider = makeDivider(); log.appendChild(divider); }
+      if (!divider) { ensureDaySeparator(m.ts); divider = makeDivider(); log.appendChild(divider); }   // the day pill comes first
       unseen++;
     }
     appendMessage(m, { stick: false });
@@ -217,11 +226,21 @@ function openChat(key, opts = {}) {
     const div = document.createElement('div');
     div.className = 'empty-chat';
     div.id = 'emptyChat';
-    div.textContent = key === GENERAL
-      ? 'No messages yet. Say hi to everyone!'
-      : isGroupKey(key)
-        ? 'No messages yet. Only the members of this group can see them.'
-        : `🔒 This is a private chat with ${key}. Only you and ${key} can see these messages.`;
+    const title = document.createElement('div');
+    title.className = 'empty-title';
+    const sub = document.createElement('div');
+    sub.className = 'empty-sub';
+    if (key === GENERAL) {
+      title.textContent = 'It\'s quiet in here.';
+      sub.textContent = 'Say hi to everyone 👋';
+    } else if (isGroupKey(key)) {
+      title.textContent = 'A fresh group.';
+      sub.textContent = 'Only its members can see these messages.';
+    } else {
+      title.textContent = `Just you and ${key}.`;
+      sub.textContent = `🔒 Only the two of you can see these messages.`;
+    }
+    div.append(title, sub);          // textContent only: a name can never become markup
     log.appendChild(div);
   }
 
@@ -245,7 +264,7 @@ function updateHeader() {
   const icon = document.getElementById('chatIcon');
   const title = document.getElementById('chatTitle');
   const sub = document.getElementById('chatSub');
-  sub.classList.remove('is-online');
+  sub.classList.remove('is-online', 'is-typing');
   if (activeChat === GENERAL) {
     setAvatar(icon, { label: '💬', general: true });
     title.textContent = 'General';
@@ -264,6 +283,8 @@ function updateHeader() {
     sub.textContent = online ? 'online' : (u ? 'last seen ' + formatLastSeen(u.lastSeen) : '');
     sub.classList.toggle('is-online', online);
   }
+  const typing = typingLabel(activeChat);      // "typing..." replaces the subtitle while it lasts
+  if (typing) { sub.textContent = typing; sub.classList.remove('is-online'); sub.classList.add('is-typing'); }
 }
 
 // An avatar circle: a letter / emoji on a colour, with the green "online" spot like WhatsApp / Instagram
@@ -296,21 +317,60 @@ function bumpDivider() {
   setDividerCount(Number(divider.dataset.count) + 1);
 }
 
+// ---------- Day separators ("Today", "Yesterday") ----------
+function dayKey(ts) {
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate();
+}
+function dayLabel(ts) {
+  const d = new Date(ts), now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return d.toLocaleDateString([], { weekday: 'long' });
+  return d.toLocaleDateString([], d.getFullYear() === now.getFullYear()
+    ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
+}
+// Add a "Today" style pill if the newest thing in the log is from another day
+function ensureDaySeparator(ts) {
+  const key = dayKey(ts);
+  for (let i = log.children.length - 1; i >= 0; i--) {
+    const day = log.children[i].dataset.day;
+    if (day) { if (day === key) return; break; }
+  }
+  const sep = document.createElement('div');
+  sep.className = 'day-sep';
+  sep.dataset.day = key;
+  sep.textContent = dayLabel(ts);
+  log.appendChild(sep);
+}
+
 // ---------- Displaying one message in the open chat ----------
 // Returns the element it added. opts.stick = scroll down to it (default yes)
 function appendMessage(msg, opts = {}) {
   const empty = document.getElementById('emptyChat');
   if (empty) empty.remove();
+  const ts = msg.ts || Date.now();
+  ensureDaySeparator(ts);
   let el;
   if (msg.type === 'system') {
     el = document.createElement('div');
     el.className = 'system';
+    el.dataset.day = dayKey(ts);
     el.textContent = msg.text;
   } else {
     const mine = msg.from === username;
     el = document.createElement('div');
     el.className = 'row' + (mine ? ' mine' : '');
+    el.dataset.from = msg.from;
+    el.dataset.ts = ts;
+    el.dataset.day = dayKey(ts);
     if (msg.seq) el.dataset.seq = msg.seq;
+    // Several messages in a row from one person stack tightly; only the first shows the avatar and name
+    const prev = log.lastElementChild;
+    if (prev && prev.classList.contains('row') && prev.dataset.from === msg.from
+        && prev.dataset.day === el.dataset.day && ts - Number(prev.dataset.ts) < GROUP_MS) el.classList.add('grouped');
+
     const avatar = document.createElement('div');
     avatar.className = 'avatar';
     avatar.textContent = msg.from.charAt(0).toUpperCase();
@@ -320,15 +380,21 @@ function appendMessage(msg, opts = {}) {
     const name = document.createElement('div');
     name.className = 'name';
     name.textContent = msg.from;
-    name.style.color = colorFor(msg.from);
+    name.style.color = inkFor(msg.from);
+    bubble.appendChild(name);
+    if (msg.reply) bubble.appendChild(makeQuote(msg.reply));   // "Bob: see you at 5" above the text
     const text = document.createElement('div');
     text.className = 'msg-text';   // CSS keeps its line breaks, tabs and repeated spaces exactly as typed
     text.textContent = msg.text;
+    bubble.appendChild(text);
+    const chips = document.createElement('div');
+    chips.className = 'reactions hidden';
+    bubble.appendChild(chips);
     const meta = document.createElement('div');
     meta.className = 'meta';
     const time = document.createElement('span');
     time.className = 'time';
-    time.textContent = new Date(msg.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    time.textContent = new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     meta.appendChild(time);
     if (mine) {
       const ticks = document.createElement('span');
@@ -337,17 +403,21 @@ function appendMessage(msg, opts = {}) {
       setTicks(ticks, status, tickTitle(msg, activeChat, status));
       meta.appendChild(ticks);
     }
-    bubble.append(name, text, meta);
+    bubble.appendChild(meta);
     el.append(avatar, bubble);
+    if (msg.seq) { decorateRow(el); renderReactions(el); }   // menu, swipe-to-reply, reaction chips: only for stored messages
   }
   log.appendChild(el);
   if (opts.stick !== false) scrollToBottom();   // keep the newest message in view
   return el;
 }
 
-// Same name always gets the same color
-function colorFor(name) {
+// Same name always gets the same color. colorFor = for fills (avatars); inkFor = the same hue as TEXT,
+// with a lightness that suits the theme (dark text on the light theme, light text on the dark one)
+function hueFor(name) {
   let hash = 0;
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) % 360;
-  return `hsl(${hash}, 60%, 55%)`;
+  return hash;
 }
+function colorFor(name) { return `hsl(${hueFor(name)}, 60%, 55%)`; }
+function inkFor(name) { return `hsl(${hueFor(name)}, 62%, var(--ink-l, 55%))`; }

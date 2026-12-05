@@ -3,8 +3,8 @@
 //                                      Opening it is the "join"; history arrives first. (The browser's
 //                                      EventSource cannot set headers, so the login token goes in the URL.)
 //                                      `sid` is a random id the browser picks for THIS stream (see below).
-//   POST /send   {type,...}            client -> server: a chat message, a group_create, a ping, or a receipt
-//                                      ("delivered" / "read", the ticks), as typed JSON.
+//   POST /send   {type,...}            client -> server: a chat message, a group_create, a ping, a receipt
+//                                      ("delivered" / "read"), "typing" or "react", as typed JSON.
 //                                      Header `Authorization: Bearer <token>` says who is sending,
 //                                      header `X-Stream-Id: <sid>` says which open stream it belongs to.
 //                                      The HTTP response IS the reply (ACK / NACK / group_created / pong / ok).
@@ -28,7 +28,7 @@ const { reply, readJson } = require('../http/httpjson');
 const streams = new Map();   // sid -> the client object of that open stream (only streams that sent a sid)
 
 // Turn one JSON text into an SSE frame. `id:` = seq, so the browser could resume with Last-Event-ID.
-// Only real chat lines carry a resume id: receipts and other control frames have none.
+// Only real chat lines carry a resume id: receipts, reactions and other control frames have none.
 // A broadcast hands the SAME text to every SSE client one after the other, so remembering the last
 // frame saves parsing the JSON again for each of them.
 let lastText = null, lastFrame = '';
@@ -97,7 +97,7 @@ setInterval(() => {
   }
 }, cfg.SSE_SWEEP_MS).unref();
 
-// POST /send: one chat message (or ping, group_create, delivered, read) per HTTP request
+// POST /send: one chat message (or ping, group_create, delivered, read, typing, react) per HTTP request
 function handleSend(req, res) {
   if (req.method !== 'POST') return reply(res, 405, { error: 'use POST' });
   const name = auth.userForRequest(req);   // identity comes from the token, never from the body
@@ -119,12 +119,11 @@ function handleSend(req, res) {
 
     if (data.type === 'ping') return reply(res, 200, { type: 'pong' });
 
-    // The ticks: "delivered" / "read". The people who must hear about it are told by the core
-    // (through their own streams or sockets); this request just gets a short OK.
-    if (data.type === 'delivered' || data.type === 'read') {
-      core.receipt(name, data);
-      return reply(res, 200, { type: 'ok' });
-    }
+    // The ticks ("delivered" / "read"), typing and reactions: the people who must hear about it are told by
+    // the core (through their own streams or sockets); this request just gets a short OK.
+    if (data.type === 'delivered' || data.type === 'read') { core.receipt(name, data); return reply(res, 200, { type: 'ok' }); }
+    if (data.type === 'typing') { core.typing(name, data); return reply(res, 200, { type: 'ok' }); }
+    if (data.type === 'react') { core.react(name, data); return reply(res, 200, { type: 'ok' }); }
 
     // Same typed JSON as the WebSocket frames: 'chat' (default) or 'group_create'
     let result;

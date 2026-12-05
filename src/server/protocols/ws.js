@@ -1,7 +1,7 @@
 // ws.js - Protocol 1: custom JSON over WebSocket.
-// One two-way connection per client. Frames: join, chat, group_create, delivered, read, ping (client -> server);
-// history, receipts, receipt, read_cursor, chat, system, users, groups, ack, nack, group_created, group_error,
-// auth_error, pong (server -> client).
+// One two-way connection per client. Frames: join, chat, group_create, delivered, read, typing, react, ping
+// (client -> server); history, receipts, reactions, receipt, read_cursor, typing, reaction, chat, system, users,
+// groups, ack, nack, group_created, group_error, auth_error, pong (server -> client).
 
 const cfg = require('../config');
 const core = require('./protocol');
@@ -39,6 +39,8 @@ function onMessage(socket, raw) {
   else if (data.type === 'delivered' || data.type === 'read') {
     core.receipt(socket.username, data);     // the ticks: no reply needed, the sender is told by the core
   }
+  else if (data.type === 'typing') core.typing(socket.username, data);   // relayed, never stored
+  else if (data.type === 'react') core.react(socket.username, data);    // everyone who can see the message hears it
 }
 
 function attach(wss) {

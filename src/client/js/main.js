@@ -17,6 +17,40 @@ themeSelect.value = document.documentElement.dataset.theme;
 themeSelect.addEventListener('change', () => {
   document.documentElement.dataset.theme = themeSelect.value;
   try { localStorage.setItem('theme', themeSelect.value); } catch {}
+  const bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.content = { dark: '#1f1f21', light: '#e3e7ed', minecraft: '#5d9b3a' }[themeSelect.value];
+});
+
+// ---------- Slogans on the login screen: one line fades into the next every few seconds ----------
+const SLOGANS = [
+  'Every message. Every device.',
+  'Fast. Private. Always in sync.',
+  'Less scrolling. More yapping.',
+  'Your people, one tap away.',
+  'Seen it? Yapp back.',
+  'Group chats without the chaos.',
+];
+const sloganSub = document.getElementById('sloganSub');
+let sloganIndex = Math.floor(Math.random() * SLOGANS.length), sloganTimer = null;
+sloganSub.textContent = SLOGANS[sloganIndex];
+function startSloganLoop() {
+  sloganTimer = setInterval(() => {
+    sloganSub.classList.add('fade');                       // fade out, swap the words, fade back in
+    setTimeout(() => {
+      sloganIndex = (sloganIndex + 1) % SLOGANS.length;
+      sloganSub.textContent = SLOGANS[sloganIndex];
+      sloganSub.classList.remove('fade');
+    }, 350);
+  }, 3800);
+}
+
+// ---------- Sound + vibration switch ----------
+const soundToggle = document.getElementById('soundToggle');
+soundToggle.checked = soundOn;
+soundToggle.addEventListener('change', () => {
+  soundOn = soundToggle.checked;
+  try { localStorage.setItem('sound', soundOn ? 'on' : 'off'); } catch {}
+  if (soundOn) { unlockAudio(); playPing(); }   // a sample, so the person hears what they just switched on
 });
 
 // ---------- Protocol picker: WebSocket <-> HTTP + SSE ----------
@@ -75,6 +109,7 @@ authForm.addEventListener('submit', async (e) => {
 });
 
 function start(name) {
+  clearInterval(sloganTimer);          // the login screen is gone: stop rotating its slogans
   username = name;
   document.getElementById('me').textContent = name;
   document.getElementById('authOverlay').classList.add('hidden');
@@ -98,11 +133,14 @@ document.getElementById('composer').addEventListener('submit', (e) => {
   const text = input.value.trim();
   if (!text) return;
   // Queue it first (so it survives a dropped connection), then try to send it now.
-  // to = the other person's name (private chat) or group = the group id; both null for General
-  const item = { id: newId(), text, ...targetFor(activeChat), ts: Date.now() };
+  // to = the other person's name (private chat) or group = the group id; both null for General.
+  // A reply carries the number of the message it answers (replyTo) and a copy of the quote to draw while pending.
+  const item = { id: newId(), text, ...targetFor(activeChat), replyTo: replyingTo ? replyingTo.seq : null, reply: replyingTo, ts: Date.now() };
   outbox.push(item);
   appendPending(item);
   transmit(item);
+  stopTyping();
+  cancelReply();
   input.value = '';
   fitComposer();
   input.focus();
@@ -114,14 +152,17 @@ function fitComposer() {
   composerInput.style.height = 'auto';
   composerInput.style.height = composerInput.scrollHeight + 'px';
 }
-composerInput.addEventListener('input', fitComposer);
+composerInput.addEventListener('input', () => { fitComposer(); noteTyping(); });
+composerInput.addEventListener('blur', stopTyping);
 
 // Enter: on a computer Enter sends and Shift+Enter starts a new line;
-// on a phone (touch screen) Enter starts a new line and the send button sends.
+// on a phone (touch screen) Enter starts a new line and the send button sends. Escape cancels a reply.
 composerInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !touchScreen && !e.isComposing) {
     e.preventDefault();
     document.getElementById('composer').requestSubmit();
+  } else if (e.key === 'Escape' && replyingTo) {
+    cancelReply();
   }
 });
 
@@ -129,6 +170,7 @@ composerInput.addEventListener('keydown', (e) => {
 if (username && token) {
   start(username);
 } else {
+  startSloganLoop();
   // e.g. "Your login expired" after forceLogout() reloaded the page
   try { authError.textContent = sessionStorage.getItem('authNote') || ''; sessionStorage.removeItem('authNote'); } catch {}
   authName.focus();

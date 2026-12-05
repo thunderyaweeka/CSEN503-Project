@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <!-- viewport-fit=cover: use the whole screen on phones with a notch; interactive-widget: the keyboard shrinks the page instead of covering it -->
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#5b5bf7">
+  <meta name="theme-color" content="#1f1f21">
   <!-- "Add to Home Screen" then opens Yapp full screen, like an installed app -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -23,8 +23,11 @@
     (function () {
       let theme = null;
       try { theme = localStorage.getItem('theme'); } catch {}
-      if (!theme) theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      if (theme !== 'light' && theme !== 'dark' && theme !== 'minecraft') theme = 'dark';   // dark is the main look
       document.documentElement.dataset.theme = theme;
+      // the phone's status bar takes the colour of the page
+      const bar = document.querySelector('meta[name="theme-color"]');
+      if (bar) bar.content = { dark: '#1f1f21', light: '#e3e7ed', minecraft: '#5d9b3a' }[theme];
     })();
   </script>
 
@@ -35,7 +38,11 @@
   <!-- Login / register popup (shown only if there is no saved login) -->
   <div class="overlay" id="authOverlay">
     <form class="card" id="authForm">
-      <div class="brand brand-big"><img src="img/yapp-logo.svg" alt="" class="brand-logo">Yapp</div>
+      <div class="brand brand-big"><img src="img/yapp-logo.svg" alt="" class="brand-logo"><span class="brand-name">Yapp</span></div>
+      <div class="slogan">
+        <div class="slogan-main"><span>Say it.</span> <b>Yapp it.</b></div>
+        <div class="slogan-sub" id="sloganSub" aria-hidden="true"></div>
+      </div>
       <h2 id="authTitle">Welcome 👋</h2>
       <p id="authHint">Log in to see your messages on any device.</p>
       <input type="text" id="authName" placeholder="Username" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false">
@@ -59,13 +66,19 @@
     </form>
   </div>
 
+  <!-- Banner for a new message in a chat you are not looking at (tap it to open that chat) -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Menu for one message: reactions, Reply, Copy (filled in by extras.js) -->
+  <div class="msg-menu hidden" id="msgMenu" role="menu"></div>
+
   <!-- The app: chat list on the left, open chat on the right.
        On a phone only one is on screen at a time: data-view="list" or "chat" (see panel.js showView) -->
   <div class="app" id="app" data-view="list">
 
     <aside class="sidebar" id="sidebar" aria-label="Chats">
       <div class="side-head">
-        <div class="brand"><img src="img/yapp-logo.svg" alt="" class="brand-logo">Yapp</div>
+        <div class="brand"><img src="img/yapp-logo.svg" alt="" class="brand-logo"><span class="brand-text"><span class="brand-tag">Say it. Yapp it.</span><span class="brand-name">Yapp</span></span></div>
         <div class="side-actions">
           <button class="icon-btn" id="newGroupBtn" type="button" title="New group" aria-label="New group">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.2 2.7-5.2 6-5.2s6 2 6 5.2"/><path d="M18 7v6M15 10h6"/></svg>
@@ -79,8 +92,8 @@
           <div class="menu-me">Signed in as <b id="me"></b><div class="menu-sub" id="meDevices"></div></div>
           <label class="menu-field">Theme
             <select id="themeSelect" aria-label="Theme">
-              <option value="light">☀️ Light</option>
               <option value="dark">🌙 Dark</option>
+              <option value="light">☀️ Light</option>
               <option value="minecraft">⛏️ Minecraft</option>
             </select>
           </label>
@@ -89,6 +102,9 @@
               <option value="ws">🔌 WebSocket</option>
               <option value="sse">📡 HTTP + SSE</option>
             </select>
+          </label>
+          <label class="menu-field">🔔 Sound &amp; vibration
+            <input type="checkbox" id="soundToggle" class="switch">
           </label>
           <a class="menu-link" href="/stats" target="_blank" rel="noopener">📊 Server stats</a>
           <button class="menu-link" type="button" onclick="logout()">Log out</button>
@@ -123,6 +139,16 @@
           <span class="badge" id="jumpCount"></span>
         </button>
       </div>
+      <!-- "Replying to ..." (shown after Reply / swipe right on a message) -->
+      <div class="reply-bar hidden" id="replyBar">
+        <div class="reply-body">
+          <div class="reply-name" id="replyName"></div>
+          <div class="reply-text" id="replyText"></div>
+        </div>
+        <button class="icon-btn" id="replyCancel" type="button" aria-label="Cancel reply">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
       <form class="composer" id="composer">
         <textarea id="text" rows="1" placeholder="Message everyone..." autocomplete="off"></textarea>
         <button class="send" id="sendBtn" type="submit" aria-label="Send" disabled>
@@ -136,6 +162,7 @@
   <script src="js/state.js"></script>
   <script src="js/connection.js"></script>
   <script src="js/chat.js"></script>
+  <script src="js/extras.js"></script>
   <script src="js/panel.js"></script>
   <script src="js/main.js"></script>
 </body>

@@ -2,7 +2,8 @@
 //   ws.js  = Protocol 1: JSON over WebSocket (one two-way connection)
 //   sse.js = Protocol 2: HTTP POST /send (client -> server) + Server-Sent Events /events (server -> client)
 // Both transports plug into the same functions below, so privacy, sequence numbers, duplicate
-// detection, presence and the delivered/seen ticks behave identically whichever protocol a client chose.
+// detection, presence, the delivered/seen ticks, typing, replies and reactions behave identically
+// whichever protocol a client chose.
 //
 // A "client" here is any object with: send(text), readyState, OPEN, username, synced.
 // A WebSocket is one; sse.js builds a small object that looks like one.
@@ -45,8 +46,13 @@ function sendToUser(name, obj) {
 
 // Store a message, then deliver it ONLY to the synced clients allowed to see it.
 // (Not-yet-synced clients get it later, inside their history.)
-function storeAndDeliver(type, text, from = null, to = null, id = null, group = null) {
+// `reply` = { seq, from, text } of the message being answered, or null.
+function storeAndDeliver(type, text, from = null, to = null, id = null, group = null, reply = null) {
   const msg = messages.store(type, text, from, to, id, group);
+  if (reply) {
+    db.setReplyTo(msg.seq, reply.seq);   // remembered for the history of other devices
+    msg.reply = reply;                   // and shown right now
+  }
   const json = JSON.stringify(msg);
   clients.forEach(c => {
     if (c.readyState !== c.OPEN || !c.synced) return;
@@ -157,6 +163,59 @@ function receipt(username, data) {
   else if (data.type === 'read') markRead(username, data.chat, data.upTo);
 }
 
+// ---------- typing ("Bob is typing...") ----------
+// Never stored: a short-lived signal relayed to the people who are in that chat, who show it for a few seconds.
+// data = { chat, on } where chat is named the way the browser names it. The receivers are told the chat
+// from THEIR point of view: a private chat is named after the typist, General and groups keep their key.
+const typingAt = new Map();   // username -> when they last sent "typing", so a flood of frames is ignored
+function typing(username, data) {
+  if (!username) return;
+  const on = data.on !== false;
+  if (on) {
+    if (Date.now() - (typingAt.get(username) || 0) < 800) return;   // at most about one frame per second per person
+    typingAt.set(username, Date.now());
+  } else {
+    typingAt.delete(username);
+  }
+  const key = dbChat(username, data.chat);
+  if (!key) return;                                   // not a chat this person is in
+  const frame = JSON.stringify({ type: 'typing', user: username, chat: key.startsWith('user:') ? username : key, on });
+  clients.forEach(c => {
+    if (c.readyState !== c.OPEN || !c.synced || c.username === username) return;
+    const here = key === 'general'
+      || (key.startsWith('user:') && c.username === key.slice(5))
+      || (key.startsWith('group:') && groups.isMember(key.slice(6), c.username));
+    if (here) deliver(c, frame);
+  });
+}
+
+// ---------- reactions ----------
+// One emoji per person per message. Tapping the same emoji again removes it; tapping another replaces it.
+// Only these emoji are accepted, so nobody can store arbitrary text through this door.
+const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+// The whole snapshot, sent right after join before the history, so every bubble is drawn with its reactions
+function sendReactions(client) {
+  sendTo(client, { type: 'reactions', list: db.reactionsFor(client.username) });
+}
+
+// data = { seq, emoji }. Everyone who can see that message gets {type:'reaction', seq, user, emoji|null}.
+function react(username, data) {
+  if (!username) return;
+  const seq = Math.floor(Number(data.seq));
+  if (!Number.isSafeInteger(seq) || seq < 1) return;
+  if (typeof data.emoji !== 'string' || !REACTIONS.includes(data.emoji)) return;
+  const msg = db.getMessage(seq);
+  if (!msg || msg.type !== 'chat' || !messages.canSee(msg, username)) return;   // you can only react to what you can see
+  let now = data.emoji;
+  if (db.getReaction(seq, username) === data.emoji) { db.clearReaction(seq, username); now = null; }
+  else db.setReaction(seq, username, data.emoji);
+  const frame = JSON.stringify({ type: 'reaction', seq, user: username, emoji: now });
+  clients.forEach(c => {
+    if (c.readyState === c.OPEN && c.synced && messages.canSee(msg, c.username)) deliver(c, frame);
+  });
+}
+
 // ---------- the protocol operations ----------
 function addClient(client) {
   client.synced = false;    // true once this client has its history
@@ -178,10 +237,13 @@ function join(client, data) {
   const name = String(data.name || '').trim().slice(0, 20) || 'Anonymous';
   client.username = name;
   sendGroups(client);   // before the history, so group names are known when group messages arrive
-  // Send everything this client missed (only messages this name may see)
-  const missed = messages.missedFor(name, data.lastSeq);
+  // Send everything this client missed (only messages this name may see).
+  // lastSeq comes from the client: anything that is not a plain positive number counts as 0 (send everything)
+  const last = Math.floor(Number(data.lastSeq));
+  const missed = messages.missedFor(name, Number.isSafeInteger(last) && last > 0 ? last : 0);
   if (!db.hasDelivery(name)) baselineReads(name, missed);
   sendReceipts(client);   // before the history, so unread counts are known while the messages are drawn
+  sendReactions(client);  // ...and so are the reactions, so each bubble is drawn complete
   sendTo(client, { type: 'history', messages: missed });
   client.synced = true;   // from now on live messages may be sent to this client
   console.log(`${name} joined (${client.kind || 'ws'}), sent ${missed.length} missed message(s)`);
@@ -190,8 +252,18 @@ function join(client, data) {
   broadcastUsers();
 }
 
+// Is `target` (a stored message) in the SAME conversation the new message is being sent to?
+// A reply may only quote a message from its own chat: otherwise a quote would leak a private message.
+function sameChat(target, me, to, group) {
+  if (group) return target.group === group;
+  if (target.group) return false;
+  if (to) return target.to !== null && ((target.from === me && target.to === to) || (target.from === to && target.to === me));
+  return target.to === null;   // General
+}
+
 // A chat message from `username`.
 // data.group = 'g3' -> group chat; else data.to missing/null = General, data.to = 'Sara' = private chat.
+// data.replyTo = the seq of the message being answered (optional).
 // Returns the reply for the sender: {type:'ack',id,seq} or {type:'nack',id,reason}, or null if the
 // message had no id. The transport decides how to deliver the reply (WebSocket frame / HTTP response).
 // `kind` ('ws' or 'sse') is only used for the metrics.
@@ -221,7 +293,16 @@ function chat(username, data, kind) {
     if (!to || to === username) return nack('unknown recipient');
   }
 
-  const msg = storeAndDeliver('chat', text, username, to, id, group);
+  // A reply: the quoted message must exist, be a real chat line, and belong to this same chat
+  let reply = null;
+  if (data.replyTo !== undefined && data.replyTo !== null && data.replyTo !== '') {
+    const wanted = Math.floor(Number(data.replyTo));
+    const target = Number.isSafeInteger(wanted) ? db.getMessage(wanted) : null;   // junk like "abc" or 1e999 finds nothing
+    if (!target || target.type !== 'chat' || !sameChat(target, username, to, group)) return nack('cannot reply to that message');
+    reply = { seq: target.seq, from: target.from, text: target.text.length > 140 ? target.text.slice(0, 140) + '…' : target.text };
+  }
+
+  const msg = storeAndDeliver('chat', text, username, to, id, group, reply);
   stats.messageAccepted(kind, Number(process.hrtime.bigint() - started) / 1e6);
   console.log(group ? 'Group message:' : to ? 'Private message:' : 'General message:', msg);
   return id ? { type: 'ack', id, seq: msg.seq } : null;   // "stored, you can forget it"
@@ -260,8 +341,11 @@ function removeClient(client) {
   console.log(`${name || 'Unknown client'} disconnected (${client.kind || 'ws'})`);
   if (!name) return;
   // Only announce when the person's LAST device disconnects
-  if (users.removeDevice(name, client)) storeAndDeliver('system', `${name} left`);
+  if (users.removeDevice(name, client)) {
+    typingAt.delete(name);
+    storeAndDeliver('system', `${name} left`);
+  }
   broadcastUsers();
 }
 
-module.exports = { clients, sendTo, addClient, connectionList, join, chat, createGroup, receipt, removeClient };
+module.exports = { clients, sendTo, addClient, connectionList, join, chat, createGroup, receipt, typing, react, removeClient };

@@ -1,7 +1,8 @@
 // connection.js - the two protocols on the client, reconnect, heartbeat, outbox + ACK, receipts, status text
 // (classic script: shares globals with the other files in client/js; load order is set in index.html)
 //
-// Protocol 1 'ws':  one WebSocket carries everything (join, chat, ping, delivered, read up; history, chat, ack... down).
+// Protocol 1 'ws':  one WebSocket carries everything (join, chat, ping, delivered, read, typing, react up;
+//                   history, chat, ack... down).
 // Protocol 2 'sse': EventSource GET /events carries everything DOWN (opening it is the join);
 //                   every chat message goes UP as its own HTTP POST /send, and the HTTP response is the ACK.
 // Everything after the wire (dedupe by seq, outbox, history, ticks, rendering) is shared.
@@ -63,10 +64,14 @@ function onServerData(raw) {
 
   if (data.type === 'history') {
     const first = !historyLoaded;
+    alertBatch = [];                      // a reconnect can bring many messages: alert once, not once each
     data.messages.forEach(receive);
+    const batch = alertBatch;
+    alertBatch = null;
     historyLoaded = true;
     if (first) afterHistory();            // draw the open chat, with its "unread messages" bar
     else { updateTicks(); renderUsers(); }
+    if (batch.length) notifyIncoming(batch);
     scheduleDeliveredAck();               // tell the senders their messages reached us
     // The new connection has joined, so the old one can go without the server seeing us leave
     if (retiring) { dropConnection(retiring); retiring = null; }
@@ -74,6 +79,9 @@ function onServerData(raw) {
   else if (data.type === 'receipts') applyReceiptsSnapshot(data);
   else if (data.type === 'receipt') applyReceipt(data);
   else if (data.type === 'read_cursor') applyReadCursor(data);
+  else if (data.type === 'reactions') applyReactionsSnapshot(data.list);
+  else if (data.type === 'reaction') applyReaction(data);
+  else if (data.type === 'typing') applyTyping(data);
   else if (data.type === 'users') { users = data.users; renderUsers(); updateHeader(); }
   else if (data.type === 'groups') { groups = data.groups; renderUsers(); updateHeader(); }
   else if (data.type === 'group_created') onGroupCreated(data.group);
@@ -97,6 +105,7 @@ function handleClosed(handle) {
   if (handle !== conn) return;   // an old connection, a newer one already replaced it
   clearInterval(hbTimer);
   dropConnection(handle);        // for SSE this also stops the browser's own retry
+  clearAllTyping();              // nobody can be "typing" on a connection that is gone
   setStatus(outbox.length ? `Reconnecting... (${outbox.length} unsent)` : 'Reconnecting...', 'offline');
   checkSession();                // was it the server's "401 not logged in" that closed us?
   setTimeout(() => { if (handle === conn) connect(); }, 2000);
@@ -177,7 +186,7 @@ function forceLogout(note) {
 function transmit(item) {
   if (!conn || conn.readyState !== 1) return;   // 1 = OPEN for both WebSocket and EventSource
   if (transport === 'ws') {
-    conn.send(JSON.stringify({ type: 'chat', id: item.id, text: item.text, to: item.to, group: item.group }));
+    conn.send(JSON.stringify({ type: 'chat', id: item.id, text: item.text, to: item.to, group: item.group, replyTo: item.replyTo }));
   } else {
     postChat(item);
   }
@@ -188,7 +197,7 @@ function postChat(item) {
   fetch('/send', {
     method: 'POST',
     headers: sendHeaders(),      // the token says who is sending: the body carries no username
-    body: JSON.stringify({ id: item.id, text: item.text, to: item.to, group: item.group }),
+    body: JSON.stringify({ id: item.id, text: item.text, to: item.to, group: item.group, replyTo: item.replyTo }),
   })
     .then(r => {
       if (r.status === 401) { forceLogout('Your login expired. Please log in again.'); return null; }
@@ -208,18 +217,21 @@ function retryLater(item) {
 
 function flushOutbox() { outbox.forEach(transmit); }
 
-// ---------- Receipts: telling the server what we hold and what we have looked at ----------
+// ---------- Small one-way messages: receipts, typing, reactions ----------
 // {type:'delivered', upTo} = "my app holds every message up to this number"  -> the senders get a 2nd tick
 // {type:'read', chat, upTo} = "I looked at this chat up to this number"      -> the senders' ticks turn blue
-// Fire-and-forget: both are only numbers that grow, so a lost one is simply covered by the next.
-function sendControl(msg) {
+// {type:'typing', chat, on} = "I am (not) typing in this chat"              -> a short-lived signal, never stored
+// {type:'react', seq, emoji} = "I react to this message"                    -> toggles my reaction
+// Fire-and-forget: receipts are only numbers that grow, so a lost one is covered by the next.
+// `quiet` = a message whose loss does not matter (typing): it must not disturb the delivered-receipt bookkeeping.
+function sendControl(msg, quiet) {
   if (!conn || conn.readyState !== 1) return false;
   if (transport === 'ws') {
     conn.send(JSON.stringify(msg));
   } else {
     fetch('/send', { method: 'POST', headers: sendHeaders(), body: JSON.stringify(msg) })
-      .then(r => { if (!r.ok) ackedDelivered = 0; })   // e.g. 503: report again next time
-      .catch(() => { ackedDelivered = 0; });
+      .then(r => { if (!r.ok && !quiet) ackedDelivered = 0; })   // e.g. 503: report again next time
+      .catch(() => { if (!quiet) ackedDelivered = 0; });
   }
   return true;
 }
@@ -253,7 +265,7 @@ function requestGroup(name, members) {
 
 // Show a not-yet-confirmed message (greyed out, with a clock) in the open chat
 function appendPending(item) {
-  item.el = appendMessage({ type: 'chat', from: username, to: item.to, group: item.group, text: item.text, ts: item.ts });
+  item.el = appendMessage({ type: 'chat', from: username, to: item.to, group: item.group, text: item.text, ts: item.ts, reply: item.reply });
   item.el.classList.add('pending');
 }
 function removeFromOutbox(id) {
@@ -265,7 +277,7 @@ function removeFromOutbox(id) {
 }
 function confirmSent(id) { removeFromOutbox(id); }          // server stored it
 function failSent(id, reason) {                              // server refused it for good
-  if (removeFromOutbox(id)) appendMessage({ type: 'system', text: 'Message not sent: ' + reason });
+  if (removeFromOutbox(id)) appendMessage({ type: 'system', text: 'Message not sent: ' + reason, ts: Date.now() });
 }
 
 function setStatus(text, state) {

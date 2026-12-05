@@ -1,4 +1,4 @@
-// db.js - the SQLite database: accounts, login sessions, messages, groups, delivered/seen receipts.
+// db.js - the SQLite database: accounts, login sessions, messages, groups, receipts, reactions.
 // Uses Node's built-in `node:sqlite` module (Node 22.5 or newer), so there is nothing extra to install.
 // Every other file talks to the database ONLY through the functions exported here.
 const fs = require('fs');
@@ -32,7 +32,8 @@ db.exec(`
     group_id   TEXT,                              -- 'g3' for a group message, else NULL
     text       TEXT NOT NULL,
     ts         INTEGER NOT NULL,
-    client_id  TEXT                               -- id the sender chose: makes a resent message a no-op
+    client_id  TEXT,                              -- id the sender chose: makes a resent message a no-op
+    reply_to   INTEGER                            -- seq of the message this one answers (NULL = not a reply)
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_dup ON messages(from_user, client_id) WHERE client_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_messages_to ON messages(to_user);
@@ -58,10 +59,27 @@ db.exec(`
     seq  INTEGER NOT NULL,                        -- the person has SEEN that chat up to this seq
     PRIMARY KEY (user, chat)
   );
+  -- Emoji reactions: at most ONE per person per message (tapping another emoji replaces it).
+  CREATE TABLE IF NOT EXISTS reactions (
+    seq   INTEGER NOT NULL,                       -- the message that was reacted to
+    user  TEXT NOT NULL COLLATE NOCASE,
+    emoji TEXT NOT NULL,
+    PRIMARY KEY (seq, user)
+  );
 `);
+// A database file from before replies existed has no reply_to column: add it once. Old messages keep NULL.
+if (!db.prepare('PRAGMA table_info(messages)').all().some(c => c.name === 'reply_to')) {
+  db.exec('ALTER TABLE messages ADD COLUMN reply_to INTEGER');
+}
 
 // Prepared statements: the SQL is parsed once, and values are passed separately from the SQL text,
 // which is what makes SQL injection impossible (a message containing "'; DROP TABLE" is just text).
+// Who may see a message (the same rule as canSee() in messages.js, written as SQL): General and my private
+// chats, plus the groups I am in. Used for history and for the reactions snapshot.
+const VISIBLE = `(
+       (m.group_id IS NULL AND (m.to_user IS NULL OR m.from_user = @me OR m.to_user = @me))
+    OR (m.group_id IS NOT NULL AND m.group_id IN (SELECT 'g' || group_num FROM group_members WHERE user = @me))
+)`;
 const q = {
   addUser:      db.prepare('INSERT INTO users (name, salt, hash, created_at) VALUES (?, ?, ?, ?)'),
   getUser:      db.prepare('SELECT name, salt, hash FROM users WHERE name = ?'),
@@ -72,12 +90,18 @@ const q = {
   getSession:   db.prepare('SELECT user, created_at FROM sessions WHERE token_hash = ?'),
   delSession:   db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
   addMessage:   db.prepare('INSERT INTO messages (type, from_user, to_user, group_id, text, ts, client_id) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  setReplyTo:   db.prepare('UPDATE messages SET reply_to = ? WHERE seq = ?'),
   getDuplicate: db.prepare('SELECT seq FROM messages WHERE from_user = ? AND client_id = ?'),
+  // The LEFT JOIN brings the quoted message along, so a reply can show "Bob: see you at 5" without a second query
   missed:       db.prepare(`
-    SELECT * FROM messages WHERE seq > ? AND (
-         (group_id IS NULL AND (to_user IS NULL OR from_user = ? OR to_user = ?))            -- General + my private chats
-      OR (group_id IS NOT NULL AND group_id IN (SELECT 'g' || group_num FROM group_members WHERE user = ?))  -- my groups
-    ) ORDER BY seq`),
+    SELECT m.*, r.from_user AS r_from, r.text AS r_text
+      FROM messages m LEFT JOIN messages r ON r.seq = m.reply_to
+     WHERE m.seq > @last AND ${VISIBLE}
+     ORDER BY m.seq`),
+  oneMessage:   db.prepare(`
+    SELECT m.*, r.from_user AS r_from, r.text AS r_text
+      FROM messages m LEFT JOIN messages r ON r.seq = m.reply_to
+     WHERE m.seq = ?`),
   maxSeq:       db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM messages'),
   // Who sent the chat messages in (lo, hi] that `user` was meant to receive? (private to them, or in their groups)
   sendersTo:    db.prepare(`
@@ -100,6 +124,11 @@ const q = {
   readsOnChat:  db.prepare('SELECT user, seq FROM reads WHERE chat = ?'),
   groupReads:   db.prepare(`SELECT user, chat, seq FROM reads WHERE user != ?
                             AND chat IN (SELECT 'group:g' || group_num FROM group_members WHERE user = ?)`),
+  getReaction:  db.prepare('SELECT emoji FROM reactions WHERE seq = ? AND user = ?'),
+  setReaction:  db.prepare('INSERT INTO reactions (seq, user, emoji) VALUES (?, ?, ?) ON CONFLICT(seq, user) DO UPDATE SET emoji = excluded.emoji'),
+  delReaction:  db.prepare('DELETE FROM reactions WHERE seq = ? AND user = ?'),
+  reactionsFor: db.prepare(`SELECT r.seq, r.user, r.emoji FROM reactions r JOIN messages m ON m.seq = r.seq
+                            WHERE ${VISIBLE} ORDER BY r.seq`),
 };
 
 // ---------- Accounts ----------
@@ -116,19 +145,25 @@ function getSession(tokenHash) { return q.getSession.get(tokenHash) || null; }
 function deleteSession(tokenHash) { q.delSession.run(tokenHash); }
 
 // ---------- Messages ----------
+const QUOTE_CHARS = 140;   // a reply carries only the start of the message it quotes
+const clip = (text) => (text.length > QUOTE_CHARS ? text.slice(0, QUOTE_CHARS) + '…' : text);
+
 // Database row -> the message object the protocol sends (same shape as before the database existed)
 function toMessage(r) {
   const msg = { type: r.type, seq: r.seq, from: r.from_user, to: r.to_user, text: r.text, ts: r.ts };
   if (r.group_id) msg.group = r.group_id;
   if (r.client_id) msg.id = r.client_id;
+  if (r.reply_to && r.r_from) msg.reply = { seq: r.reply_to, from: r.r_from, text: clip(r.r_text) };
   return msg;
 }
 function addMessage(m) {
   const info = q.addMessage.run(m.type, m.from, m.to, m.group || null, m.text, m.ts, m.id || null);
   return Number(info.lastInsertRowid);   // the new row's seq
 }
+function setReplyTo(seq, target) { q.setReplyTo.run(target, seq); }
+function getMessage(seq) { const r = q.oneMessage.get(seq); return r ? toMessage(r) : null; }
 function findDuplicate(sender, clientId) { return q.getDuplicate.get(sender, clientId) || null; }
-function missedFor(name, lastSeq) { return q.missed.all(lastSeq || 0, name, name, name).map(toMessage); }
+function missedFor(name, lastSeq) { return q.missed.all({ last: lastSeq || 0, me: name }).map(toMessage); }
 function maxSeq() { return q.maxSeq.get().n; }
 
 // ---------- Groups ----------
@@ -166,10 +201,17 @@ function readsOnChat(chat) { return q.readsOnChat.all(chat); }              // [
 function groupReadsFor(user) { return q.groupReads.all(user, user); }       // [{ user, chat, seq }] the others' positions in my groups
 function sendersTo(user, lo, hi) { return q.sendersTo.all(lo, hi, user, user, user).map(r => r.from_user); }
 
+// ---------- Reactions ----------
+function getReaction(seq, user) { const r = q.getReaction.get(seq, user); return r ? r.emoji : null; }
+function setReaction(seq, user, emoji) { q.setReaction.run(seq, user, emoji); }
+function clearReaction(seq, user) { q.delReaction.run(seq, user); }
+function reactionsFor(user) { return q.reactionsFor.all({ me: user }); }    // [{ seq, user, emoji }] on every message this person may see
+
 module.exports = {
   addUser, getUser, canonicalName, listUsers, countUsers, setLastSeen,
   addSession, getSession, deleteSession,
-  addMessage, findDuplicate, missedFor, maxSeq,
+  addMessage, setReplyTo, getMessage, findDuplicate, missedFor, maxSeq,
   createGroup, isGroupMember, groupsOf,
   hasDelivery, getDelivered, setDelivered, allDelivered, getRead, setRead, readsOf, readsOnChat, groupReadsFor, sendersTo,
+  getReaction, setReaction, clearReaction, reactionsFor,
 };
