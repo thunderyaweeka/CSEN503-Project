@@ -1,7 +1,7 @@
 # Yapp (CSEN503-Project)
 Yapp is our real-time messaging app: a laptop runs the server, the team's phones are the clients (same Wi-Fi).
 
-Design document (3 pages): [`docs/Yapp_Design_Report.pdf`](docs/Yapp_Design_Report.pdf)
+Design document (3 pages): [`docs/Yapp_Design_Report.pdf`](docs/Yapp_Design_Report.pdf), printed from [`docs/report.html`](docs/report.html) (edit the HTML, then print it to PDF; the command is at the top of the file)
 
 ## How to run
 
@@ -19,14 +19,14 @@ Design document (3 pages): [`docs/Yapp_Design_Report.pdf`](docs/Yapp_Design_Repo
 3. Find the laptop's IPv4 address (`ipconfig` on Windows, `ip a` on Linux, System Settings on macOS), e.g. `192.168.1.20`. On every phone connected to the **same Wi-Fi / hotspot**, open `http://192.168.1.20:3000`. Allow Node through the laptop's firewall if asked.
 4. The first time, tap **Register** and pick a username + password; afterwards just log in (any device, same account, same history).
 5. Live server metrics: `http://192.168.1.20:3000/stats` (also linked in the chat's side panel).
-6. Optional, from `src`: `node test/smoke.js` runs 55 end-to-end checks (~10 s); `node test/receipts.js` runs 32 checks of the ticks, typing, replies and reactions; `node test/perf.js` runs the performance test (WebSocket vs HTTP + SSE, group vs General; ~30 s).
+6. Optional, from `src`: `node test/smoke.js` runs 57 end-to-end checks (~10 s); `node test/receipts.js` runs 32 checks of the ticks, typing, replies and reactions; `node test/perf.js` runs the performance test (WebSocket vs HTTP + SSE, group vs General; ~30 s).
 
 The database is created on the first start as `src/data/chat.db` (ignored by git). To start completely fresh, stop the server and delete the `src/data` folder.
 
 ## Project structure
 
 ```
-docs/                     the design document (PDF)
+docs/                     the design document (PDF) and its source (report.html)
 src/
   server.js               entry point: starts HTTP + WebSocket on port 3000 and routes requests
   package.json            dependencies (ws) and npm scripts
@@ -78,7 +78,7 @@ Messages are stored with a global sequence number `seq`, which is what makes rec
 | type   | fields                            | meaning |
 |--------|-----------------------------------|---------|
 | `join` | `token`, `lastSeq`                | First frame on every connection. The login `token` (from `/login`) says who we are, the last `seq` we have says what we missed. The server answers with the messages we missed, or with `auth_error` and closes the socket if the token is not valid. |
-| `chat` | `id`, `text`, `to` / `group`, `replyTo`? | Send a message. `id` is unique per sender (used for ACK and duplicate detection). General: `to` and `group` empty. Private chat: `to` = username. Group chat: `group` = group id. `replyTo` = `seq` of the message being answered (must be in the same chat). Text is trimmed and cut at 2000 characters. |
+| `chat` | `id`, `text`, `to` / `group`, `replyTo`? | Send a message. `id` is unique per sender (used for ACK and duplicate detection). General: `to` and `group` empty. Private chat: `to` = username. Group chat: `group` = group id. `replyTo` = `seq` of the message being answered (must be in the same chat). Text is kept exactly as typed (spaces, tabs and blank lines included; an all-blank message is refused) and cut at 2000 characters. |
 | `group_create` | `name`, `members[]`       | Create a group. The creator is added automatically; every member must be a known user. |
 | `delivered` | `upTo`                       | "My app holds every message up to this `seq`" (the senders get the 2nd tick). |
 | `read` | `chat`, `upTo`                    | "I have looked at this chat up to this `seq`" (the senders' ticks turn blue). `chat` = `general`, a username or `group:<id>`. |

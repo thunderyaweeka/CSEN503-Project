@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<!-- Source of docs/Yapp_Design_Report.pdf. Edit this file, then print it to PDF (A4, no headers/footers):
+     "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --headless --no-pdf-header-footer --print-to-pdf=docs\Yapp_Design_Report.pdf docs\report.html
+     Rubric: 3 pages max, single-spaced, 11-12 pt font. Every text in this file is 11 pt. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Yapp: Design Document</title>
+<style>
+  @page { size: A4; margin: 10mm 12mm 10mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; line-height: 1.1; color: #111; margin: 0; }
+  h1 { font-size: 12pt; color: #1f4e79; margin: 0 0 1pt; }
+  h2 { font-size: 12pt; color: #1f4e79; margin: 3pt 0 0; break-after: avoid; }
+  h3 { font-size: 11pt; margin: 3pt 0 0; break-after: avoid; }
+  p { margin: 0; }
+  ul { margin: 0; padding-left: 13pt; }
+  li { margin: 0; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: 11pt; }
+  table { border-collapse: collapse; width: calc(100% - 1pt); margin: 1pt 0; font-size: 11pt; }
+  tr { break-inside: avoid; }
+  th, td { border: 0.6pt solid #9aa; padding: 0 3pt; text-align: left; vertical-align: top; }
+  th { background: #dde7f0; }
+  .meta { color: #333; }
+  .two { display: flex; gap: 10pt; }
+  .two > div { flex: 1; }
+</style>
+</head>
+<body>
+
+<h1>Yapp: Real-Time Client-Server Messaging System (Design Document)</h1>
+<p class="meta">CSEN 503 Introduction to Networks &amp; Communication, Winter 2026 · TA: Ahmed Helmy · Repo: https://github.com/thunderyaweeka/CSEN503-Project</p>
+<p class="meta">Team: Aly Shereif Morsy 64-7850 · Salma Ahmed Nawar 64-6169 · Berry Sameh Elgabry 64-2322 · Zeina Amr Moawad 64-1993</p>
+
+<h2>1. Overview and architecture</h2>
+<ul>
+  <li><b>Setup:</b> one laptop runs the Node.js server (port 3000); each member's phone is a client through a mobile-friendly web page; all devices are on the same Wi-Fi / hotspot.</li>
+  <li><b>Code layout (src/):</b> <code>server.js</code> (entry, routing); <code>server/protocols/</code> (shared core + the two protocols); <code>server/accounts/</code>, <code>server/chat/</code>, <code>server/storage/</code> (all SQL), <code>server/metrics/</code>, <code>server/http/</code>; <code>client/</code> (web app); <code>test/</code> (end-to-end and performance tests).</li>
+  <li><b>Key design decision:</b> both protocols plug into one shared core, so privacy, sequence numbers, duplicate detection, presence, ticks, typing and reactions behave identically whichever protocol a phone uses.</li>
+  <li><b>Chats:</b> General (everyone), private (two users, all their devices) and groups, each a separate chat log with its own unread counter. Extras: delivered/seen ticks, typing indicator, replies, emoji reactions.</li>
+</ul>
+
+<h2>2. Network and link layer</h2>
+<ul>
+  <li>Laptop and phones share one Wi-Fi LAN (802.11); the access point gives every device a private IPv4 address via DHCP.</li>
+  <li>Discovery: the server listens on <code>0.0.0.0:3000</code>; phones open <code>http://&lt;laptop IPv4&gt;:3000</code> (found with <code>ipconfig</code>). The firewall must allow inbound TCP 3000.</li>
+  <li>One port carries everything: the page, REST endpoints, the WebSocket upgrade, the SSE stream and <code>/stats</code>.</li>
+</ul>
+
+<h2>3. Transport layer</h2>
+<ul>
+  <li><b>TCP</b> under both protocols: ordered, reliable byte stream per connection. Node's event loop serves many simultaneous connections without threads; every open connection is kept in one <code>Set</code>, and a user may have several devices online.</li>
+  <li><b>No loss (end-to-end):</b> TCP alone is not enough if Wi-Fi drops mid-send. Each message gets a client-chosen <code>id</code> and stays in the client's outbox until the server replies <code>ack</code>; after a reconnect the outbox is resent.</li>
+  <li><b>No duplication:</b> a unique database index on (sender, <code>id</code>) stores each message once; a resend is only re-acked. Clients also ignore any <code>seq</code> they already have.</li>
+  <li><b>Offline sync:</b> every stored message gets a global sequence number <code>seq</code>. On (re)connect the client sends its <code>lastSeq</code>; the server replies with exactly the messages it missed (filtered by privacy) before any live traffic, so no manual refresh is needed. The browser's <code>online</code> event triggers an immediate reconnect.</li>
+  <li><b>Dead links / closed sockets:</b> the server pings every WebSocket every 5 s and drops one that missed a ping (gone within 5-10 s). On HTTP + SSE the client POSTs a ping every 4 s and the server closes a stream silent for 9 s. The client pings every 4 s and treats 12 s of silence as dead, then reconnects every 2 s. Each socket has its own error/close handler, so one client failing never affects the others.</li>
+</ul>
+
+<h2>4. Application layer: two protocols</h2>
+<h3>Protocol 1: custom JSON message protocol over WebSocket (server/protocols/ws.js)</h3>
+<ul>
+  <li>One persistent full-duplex connection, opened by an HTTP <code>Upgrade</code> handshake. Every frame is one JSON object with a <code>type</code> field; the server dispatches on it.</li>
+</ul>
+<table>
+  <tr><th>Type (direction)</th><th>Fields</th><th>Meaning / rule</th></tr>
+  <tr><td><code>join</code> (C→S)</td><td><code>token, lastSeq</code></td><td>First frame: the login token proves who we are; <code>lastSeq</code> = newest message we have.</td></tr>
+  <tr><td><code>chat</code> (C→S)</td><td><code>id, text, to | group, replyTo?</code></td><td><code>id</code> for ACK + dedupe; <code>to</code> = user, <code>group</code> = group id, neither = General; <code>replyTo</code> = quoted <code>seq</code> (same chat only).</td></tr>
+  <tr><td><code>group_create</code> (C→S)</td><td><code>name, members[]</code></td><td>Create a group; creator added automatically; members must be accounts.</td></tr>
+  <tr><td><code>delivered</code> / <code>read</code> (C→S)</td><td><code>upTo</code> / <code>chat, upTo</code></td><td>My app holds all messages up to <code>upTo</code> / I have seen this chat up to <code>upTo</code> (ticks).</td></tr>
+  <tr><td><code>typing</code> / <code>react</code> (C→S)</td><td><code>chat, on</code> / <code>seq, emoji</code></td><td>Typing is relayed, never stored. One reaction per person per message; same emoji again removes it.</td></tr>
+  <tr><td><code>history</code> (S→C)</td><td><code>messages[]</code></td><td>Everything with <code>seq &gt; lastSeq</code> this user may see; sent once after <code>join</code>.</td></tr>
+  <tr><td><code>chat</code> / <code>system</code> (S→C)</td><td><code>seq, id, from, to, group, text, ts, reply?</code></td><td>A message (<code>from</code> set by the server); <code>system</code> = "X joined/left", "X created the group".</td></tr>
+  <tr><td><code>ack</code> / <code>nack</code> (S→C)</td><td><code>id, seq</code> / <code>id, reason</code></td><td>Stored: drop it from the outbox / refused for good (empty, unknown recipient, not a member): do not retry.</td></tr>
+  <tr><td><code>users</code>, <code>groups</code>, <code>group_created</code>, <code>group_error</code></td><td>lists / <code>group</code> / <code>reason</code></td><td>Presence (online, devices, last seen); only the groups this user is in; group-creation reply.</td></tr>
+  <tr><td><code>receipts</code>, <code>receipt</code>, <code>read_cursor</code></td><td><code>delivered{}, read[], mine{}</code> / <code>user, delivered | chat, read</code> / <code>chat, upTo</code></td><td>Tick snapshot on join, then single updates; <code>read_cursor</code> syncs my unread badges across my devices.</td></tr>
+  <tr><td><code>reactions</code>, <code>reaction</code>, <code>typing</code></td><td><code>list[]</code> / <code>seq, user, emoji|null</code> / <code>user, chat, on</code></td><td>Reaction snapshot on join, then changes; someone is (not) typing in one of my chats.</td></tr>
+  <tr><td><code>auth_error</code>, <code>ping</code> / <code>pong</code></td><td><code>reason</code> / –</td><td>Invalid token: back to login. Application heartbeat.</td></tr>
+</table>
+<ul>
+  <li><b>Encapsulation rules:</b> <code>from</code> always comes from the token, never the client; malformed or unknown frames are ignored; frames over 16 KB are rejected. Text is stored exactly as typed (spaces, tabs, blank lines kept; only an all-blank message is refused), max 2000 characters. <code>JSON.stringify</code> escapes quotes, backslashes and newlines, so Arabic, braces, pipes, a typed <code>\n</code> and multi-line text arrive unchanged, one JSON object per frame/request (never merged or split).</li>
+</ul>
+<h3>Protocol 2: HTTP POST + Server-Sent Events (server/protocols/sse.js)</h3>
+<ul>
+  <li><b>Down:</b> <code>GET /events?token=..&amp;lastSeq=..&amp;sid=..</code> keeps an HTTP response open (<code>text/event-stream</code>); opening it is the join. Same server→client JSON types as Protocol 1; each chat event is <code>id: &lt;seq&gt;</code> + <code>data: &lt;json&gt;</code>; a keep-alive event every 5 s. <code>sid</code> = random id of this stream.</li>
+  <li><b>Up:</b> one <code>POST /send</code> per message, headers <code>Authorization: Bearer &lt;token&gt;</code> and <code>X-Stream-Id: &lt;sid&gt;</code>, body = the same JSON as Protocol 1 (<code>chat</code>, <code>group_create</code>, <code>delivered</code>, <code>read</code>, <code>typing</code>, <code>react</code>, <code>ping</code>). <b>The HTTP response is the ACK:</b> 200 ack, 422 nack, 503 = no open stream (keep in outbox, retry).</li>
+  <li>The user switches protocol from a menu at runtime; the old connection stays open until the new one has its history, so nothing is missed.</li>
+</ul>
+<table>
+  <tr><th></th><th>WebSocket (P1)</th><th>HTTP + SSE (P2)</th></tr>
+  <tr><td>Channels</td><td>one full-duplex connection</td><td>stream down + one HTTP request per message up</td></tr>
+  <tr><td>Per-message overhead</td><td>small frame header (2-14 B)</td><td>full HTTP headers on every request + response</td></tr>
+  <tr><td>ACK</td><td>separate <code>ack</code> frame</td><td>the HTTP response itself</td></tr>
+  <tr><td>Keep-alive</td><td>ping/pong frames both ways</td><td>keep-alive events down, POST <code>ping</code> up</td></tr>
+  <tr><td>Strength</td><td>lowest latency, highest throughput</td><td>plain HTTP, proxy-friendly, simple to debug</td></tr>
+</table>
+
+<h2>5. Additional functionality</h2>
+<h3>Feature 1: user registration + persistent database storage (server/storage, server/accounts)</h3>
+<ul>
+  <li><b>What:</b> every person has an account; all messages, groups and logins are stored, so history survives a server restart and a new device sees the full history.</li>
+  <li><b>How:</b> SQLite via Node's built-in <code>node:sqlite</code> (one file, WAL mode); tables <code>users, sessions, messages, groups, group_members</code> (+ receipts, reactions); all SQL is prepared statements in <code>db.js</code>. Passwords are stored only as <code>scrypt(password, 16-byte random salt)</code>, compared in constant time. Login returns a random 256-bit token; the server stores only <code>sha256(token)</code>; tokens expire after 30 days. Every connection proves identity with the token; a new device joins with <code>lastSeq = 0</code> and gets everything. 5 wrong passwords per address + name = 1-minute lock (429).</li>
+  <li><b>Known limits:</b> plain HTTP, so passwords and tokens are not encrypted in transit (needs TLS); token visible in the SSE URL; no password reset.</li>
+</ul>
+<h3>Feature 2: group chat (server/chat/groups.js)</h3>
+<ul>
+  <li><b>What:</b> any user creates a named group (ids g1, g2.., max 30 members) with its own chat log; groups and members are stored in the database.</li>
+  <li><b>How:</b> group messages use a separate <code>group</code> field (never confused with a username). <b>One stored copy per group message</b>, filtered per member: <code>canSee()</code> for live delivery and the same rule in SQL for history; non-members get <code>nack</code>. Offline members catch up through the normal <code>lastSeq</code> sync, each message exactly once.</li>
+  <li><b>Known limits:</b> members are fixed at creation (no add/remove/leave).</li>
+</ul>
+
+<h2>6. Server real-time metrics (/stats)</h2>
+<ul>
+  <li>Live page refreshing every second from <code>GET /stats.json</code>: active connections (total, per protocol, who), messages/s (5 s average, peak), accepted/refused/delivered totals, bytes in/out per second per protocol, average bytes per message, server processing time (avg/p95/max), WebSocket ping RTT, 60-second graphs. All outgoing frames pass through one function (<code>deliver</code>), so counting is complete and in one place.</li>
+</ul>
+
+<h2>7. Performance evaluation</h2>
+<ul>
+  <li><b>Method:</b> <code>node test/perf.js</code> starts a separate server with a throw-away database and N scripted clients; latency = receiver timestamp minus sender timestamp. Setup: short text messages (about 10 characters, 58 B of JSON), 200 samples per protocol for latency, 1000 for throughput, 10 clients unless stated. Distance: none, measured on the laptop itself (loopback), so the numbers isolate protocol and server cost; Wi-Fi adds a few ms to each.</li>
+</ul>
+<table>
+  <tr><th>Metric</th><th>WebSocket</th><th>HTTP + SSE</th><th>Reading</th></tr>
+  <tr><td>1. End-to-end latency (200 msgs, avg / p95)</td><td>1.09 / 1.64 ms</td><td>2.74 / 4.64 ms</td><td>SSE about 2.5x slower: an extra HTTP request per message</td></tr>
+  <tr><td>2. Bytes per message: JSON payload / on the wire (msg up + ACK down)</td><td>58 B / about 107 B</td><td>59 B / about 744 B</td><td>same payload; HTTP headers make SSE about 7x heavier</td></tr>
+  <tr><td>3. Throughput: 1000 msgs, each delivered to all 10 clients</td><td>0.64 s (about 1560 msg/s)</td><td>1.18 s (about 850 msg/s)</td><td>WebSocket about 1.8x faster; 100% delivered, 0 duplicates</td></tr>
+</table>
+<table>
+  <tr><th>Scalability: active clients</th><th>2</th><th>5</th><th>10</th><th>20</th></tr>
+  <tr><td>WS latency avg (ms)</td><td>1.02</td><td>0.93</td><td>1.09</td><td>1.18</td></tr>
+  <tr><td>SSE latency avg (ms)</td><td>2.57</td><td>2.56</td><td>2.74</td><td>2.77</td></tr>
+  <tr><td>WS: time to deliver 1000 msgs to every client (s)</td><td>0.46</td><td>0.52</td><td>0.64</td><td>0.70</td></tr>
+  <tr><td>Group vs General delivery latency avg (ms)</td><td>1.35 vs 1.40</td><td>1.48 vs 1.48</td><td>1.57 vs 1.53</td><td>4.24 vs 4.35</td></tr>
+</table>
+<ul>
+  <li><b>Additional-feature comparison (group vs General):</b> the membership check adds well under 0.1 ms per message, so server-side access control is practically free; latency rises with the number of receivers, not with the chat type.</li>
+  <li><b>Scalability:</b> going from 2 to 20 clients (10x more deliveries) raises WebSocket latency only about 15%.</li>
+  <li><b>Correctness testing:</b> <code>node test/smoke.js</code> runs 57 end-to-end checks (accounts, both protocols, privacy, groups, offline sync, duplicates, special characters, metrics, restart persistence) and <code>node test/receipts.js</code> 32 more (ticks, typing, replies, reactions); all pass.</li>
+</ul>
+
+</body>
+</html>
