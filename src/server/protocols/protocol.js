@@ -277,8 +277,9 @@ function chat(username, data, kind) {
   const dup = id && messages.findDuplicate(username, id);
   if (dup) return { type: 'ack', id, seq: dup.seq };
 
-  const text = String(data.text || '').trim().slice(0, cfg.MAX_TEXT);
-  if (!text) return nack('empty message');
+  // Stored exactly as typed (leading/trailing spaces, tabs and blank lines included); only an all-blank message is refused
+  const text = String(data.text || '').slice(0, cfg.MAX_TEXT);
+  if (!text.trim()) return nack('empty message');
 
   const started = process.hrtime.bigint();   // for the latency metric: how long does the server need for this message?
   let to = null;

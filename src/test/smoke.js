@@ -140,6 +140,14 @@ function splitPost(token, obj, cutAfter) {
   await sleep(150);
   check('private message (name in other case) reaches Bob', B.of('chat').some(m => m.text === 'psst' && m.to === 'Bob'));
   check('private message is NOT seen by Cy', !C.of('chat').some(m => m.text === 'psst'));
+  // The rubric's encapsulation test: Arabic, quotes, braces, pipe, backslash, a typed \n and \t, real tabs,
+  // several lines and spaces at both ends must all arrive exactly as typed
+  const tricky = '\t  مرحبا "quoted" {braces} | back\\slash \\n \\t literal\nline two\n\tindented\n\n  ';
+  A.send({ type: 'chat', id: 'enc', text: tricky, to: 'Bob' });
+  A.send({ type: 'chat', id: 'blank', text: ' \n\t ', to: 'Bob' });
+  await sleep(150);
+  check('special characters and surrounding whitespace arrive exactly as typed', B.of('chat').some(m => m.id === 'enc' && m.text === tricky));
+  check('an all-blank message is refused (nack)', A.of('nack').some(m => m.id === 'blank'));
   A.send({ type: 'chat', id: 'a3', text: 'x', to: 'Ghost' });
   await sleep(100);
   check('private message to a non-account gets a nack', A.of('nack').some(m => m.id === 'a3'));
@@ -186,9 +194,9 @@ function splitPost(token, obj, cutAfter) {
   console.log('Metrics');
   const st = await (await fetch(BASE + '/stats.json')).json();
   check('active connections counted (3 ws + 1 sse + closed ones excluded)', st.byTransport.ws.activeConnections === 3 && st.byTransport.sse.activeConnections === 1, JSON.stringify(st.byTransport));
-  check('messages accepted counted', st.messages.accepted === 7, st.messages.accepted)   // 7 = every send except the resent duplicate
+  check('messages accepted counted', st.messages.accepted === 8, st.messages.accepted)   // 8 = every send except the resent duplicate and the refused ones
   check('bytes in/out counted for both protocols', st.byTransport.ws.bytesIn > 0 && st.byTransport.sse.bytesIn > 0 && st.bytes.out > 0);
-  check('processing latency measured', st.latency.processing.samples === 7 && st.latency.processing.avgMs > 0);
+  check('processing latency measured', st.latency.processing.samples === 8 && st.latency.processing.avgMs > 0);
   check('registered accounts + client list present', st.registeredUsers === 3 && st.clients.length === 4);
   check('rejected (nack) counted', st.messages.rejected >= 2);
   await sleep(1200);

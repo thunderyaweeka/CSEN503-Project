@@ -130,8 +130,8 @@ function logout() {
 document.getElementById('composer').addEventListener('submit', (e) => {
   e.preventDefault();   // stop the form from reloading the page
   const input = document.getElementById('text');
-  const text = input.value.trim();
-  if (!text) return;
+  const text = input.value;            // sent exactly as typed: spaces, tabs and line breaks are kept
+  if (!text.trim()) return;            // ...but an all-blank message is not sent
   // Queue it first (so it survives a dropped connection), then try to send it now.
   // to = the other person's name (private chat) or group = the group id; both null for General.
   // A reply carries the number of the message it answers (replyTo) and a copy of the quote to draw while pending.
