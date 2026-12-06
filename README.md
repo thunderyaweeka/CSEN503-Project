@@ -19,7 +19,7 @@ Design document (3 pages): [`docs/Yapp_Design_Report.pdf`](docs/Yapp_Design_Repo
 3. Find the laptop's IPv4 address (`ipconfig` on Windows, `ip a` on Linux, System Settings on macOS), e.g. `192.168.1.20`. On every phone connected to the **same Wi-Fi / hotspot**, open `http://192.168.1.20:3000`. Allow Node through the laptop's firewall if asked.
 4. The first time, tap **Register** and pick a username + password; afterwards just log in (any device, same account, same history).
 5. Live server metrics: `http://192.168.1.20:3000/stats` (also linked in the chat's side panel).
-6. Optional, from `src`: `node test/smoke.js` runs 45 end-to-end checks (~10 s); `node test/perf.js` runs the performance test (WebSocket vs HTTP + SSE, group vs General; ~30 s).
+6. Optional, from `src`: `node test/smoke.js` runs 55 end-to-end checks (~10 s); `node test/receipts.js` runs 32 checks of the ticks, typing, replies and reactions; `node test/perf.js` runs the performance test (WebSocket vs HTTP + SSE, group vs General; ~30 s).
 
 The database is created on the first start as `src/data/chat.db` (ignored by git). To start completely fresh, stop the server and delete the `src/data` folder.
 
@@ -56,11 +56,13 @@ src/
     css/style.css         themes and layout (light, dark, Minecraft)
     js/state.js           shared client state
     js/connection.js      both protocols on the client, reconnect, heartbeat, outbox + ACK
-    js/chat.js            conversations and message rendering
+    js/chat.js            conversations, message rendering, ticks, unread bar, day separators
+    js/extras.js          typing indicator, reactions, replies, message menu, new-message alerts
     js/panel.js           side drawer, people list
     js/main.js            theme, login, sending, startup (must load last)
   test/
     smoke.js              end-to-end self-test (accounts, both protocols, groups, metrics, restart)
+    receipts.js           self-test for delivered/seen ticks, typing, replies and reactions
     perf.js               performance test: latency, bytes per message, throughput, group vs General
   data/                   created at runtime: chat.db (not in git)
 ```
@@ -76,16 +78,26 @@ Messages are stored with a global sequence number `seq`, which is what makes rec
 | type   | fields                            | meaning |
 |--------|-----------------------------------|---------|
 | `join` | `token`, `lastSeq`                | First frame on every connection. The login `token` (from `/login`) says who we are, the last `seq` we have says what we missed. The server answers with the messages we missed, or with `auth_error` and closes the socket if the token is not valid. |
-| `chat` | `id`, `text`, `to` / `group`      | Send a message. `id` is unique per sender (used for ACK and duplicate detection). General: `to` and `group` empty. Private chat: `to` = username. Group chat: `group` = group id. Text is trimmed and cut at 2000 characters. |
+| `chat` | `id`, `text`, `to` / `group`, `replyTo`? | Send a message. `id` is unique per sender (used for ACK and duplicate detection). General: `to` and `group` empty. Private chat: `to` = username. Group chat: `group` = group id. `replyTo` = `seq` of the message being answered (must be in the same chat). Text is trimmed and cut at 2000 characters. |
 | `group_create` | `name`, `members[]`       | Create a group. The creator is added automatically; every member must be a known user. |
-| `ping` | -                                 | Application-level heartbeat (every 10 s). |
+| `delivered` | `upTo`                       | "My app holds every message up to this `seq`" (the senders get the 2nd tick). |
+| `read` | `chat`, `upTo`                    | "I have looked at this chat up to this `seq`" (the senders' ticks turn blue). `chat` = `general`, a username or `group:<id>`. |
+| `typing` | `chat`, `on`                    | I started / stopped typing in this chat. Relayed to the people in that chat, never stored; at most about one per second per user. |
+| `react` | `seq`, `emoji`                   | React to a message I can see. One of 👍 ❤️ 😂 😮 😢 🙏; the same emoji again removes it, another replaces it. |
+| `ping` | -                                 | Application-level heartbeat (every 4 s). |
 
 ### Server -> client
 
 | type      | fields                                      | meaning |
 |-----------|---------------------------------------------|---------|
 | `history` | `messages[]`                                | Messages with `seq > lastSeq` that this user may see. Sent once, right after `join`. |
-| `chat`    | `seq`, `id`, `from`, `to`, `group`, `text`, `ts` | A chat message. `from` is set by the server from the connection, never by the client. Group messages carry `group` and have `to: null`. |
+| `chat`    | `seq`, `id`, `from`, `to`, `group`, `text`, `ts`, `reply`? | A chat message. `from` is set by the server from the connection, never by the client. Group messages carry `group` and have `to: null`. A reply carries `reply: {seq, from, text}` (the quoted text cut at 140 characters). |
+| `receipts` | `delivered{}`, `read[]`, `mine{}`          | Snapshot sent on join, before `history`: how far each person's app has received, how far the others have read my chats, and how far I have read each chat. |
+| `receipt` | `user`, `delivered` or `chat` + `read`      | One person's app received messages / read a chat (updates my ticks). |
+| `read_cursor` | `chat`, `upTo`                          | I read this chat on another device: clear its unread badge here too. |
+| `reactions` | `list[]` (`seq`, `user`, `emoji`)        | Snapshot sent on join, before `history`: the reactions on messages I can see. |
+| `reaction` | `seq`, `user`, `emoji` (or `null`)        | Someone added, changed or removed a reaction. |
+| `typing`  | `user`, `chat`, `on`                        | Someone is (not) typing in a chat I am in. |
 | `system`  | `seq`, `group`?, `text`, `ts`               | "X joined" / "X left" notices (General), or "X created the group" (inside that group's log, with `group`). |
 | `users`   | `users[]` (`name`, `online`, `devices`, `lastSeen`) | Presence list, sent whenever someone connects or disconnects. |
 | `groups`  | `groups[]` (`id`, `name`, `members[]`)      | The groups **this user** belongs to (never anyone else's). Sent on join, before `history`, and whenever a group is created. |
@@ -100,7 +112,7 @@ Messages are stored with a global sequence number `seq`, which is what makes rec
 1. **No loss:** the client keeps every sent message in an outbox until it receives its `ack` (or its own message echoed back). After a reconnect it sends `join`, then resends the outbox.
 2. **No duplicates:** the database has a unique index on (sender, `id`), so each message is stored once and repeats are only re-acked; the client ignores any `seq` it already has.
 3. **Sync after offline:** `join.lastSeq` lets the server send exactly the missed messages (only those the user may see) before any live message (`synced` flag).
-4. **Dead links:** the server pings every 5 s and closes clients that did not answer the previous ping (so a phone that vanished, e.g. airplane mode, is dropped within 5-10 s); the client closes the connection if the server is silent for 25 s. Both sides then reconnect/clean up. When the phone's network comes back (the browser's `online` event), the client reconnects at once instead of waiting for the timeout.
+4. **Dead links:** the server pings every 5 s and closes clients that did not answer the previous ping (so a phone that vanished, e.g. airplane mode, is dropped within 5-10 s); the client pings every 4 s and closes the connection if the server is silent for 12 s. Both sides then reconnect/clean up. When the phone's network comes back (the browser's `online` event), the client reconnects at once instead of waiting for the timeout.
 
 ### Privacy
 `canSee(msg, name)` on the server (and the same rule written as SQL in `db.missedFor` for the history): General messages go to everyone; private messages only to the sender and the recipient (all their devices); group messages only to the group's members (`groups.isMember`). It is applied to live delivery and to the history sent on reconnect, so people only ever see groups they belong to. A client cannot post into a group it is not in: the server answers `nack: not a member of that group`.
@@ -123,8 +135,8 @@ The user switches protocol with the dropdown in the header (WebSocket / HTTP + S
 
 | Direction | Request | What it does |
 |-----------|---------|--------------|
-| server -> client | `GET /events?token=<login token>&lastSeq=12` | Long-lived response, `Content-Type: text/event-stream`. Opening it is the **join** (an invalid token gets a plain `401` and no stream; `EventSource` cannot set headers, so the token travels in the URL). The first event is `history` (messages after `lastSeq`), then live `chat`, `system`, `users` events. Each event is `id: <seq>` + `data: <json>`. A `ping` event every 5 s keeps the link alive. |
-| client -> server | `POST /send` header `Authorization: Bearer <token>`, body `{type, id, text, to, group}` | One HTTP request per message (`type` is `chat`, the default, or `group_create` with `name` + `members`). The sender is the owner of the token; a `user` field in the body is ignored, so nobody can post as someone else. `401` = not logged in. The **response is the ACK**: `200 {type:'ack', id, seq}`, or `422 {type:'nack', id, reason}` for a message that is refused for good, or `503` when the sender has no open stream (the client keeps the message in its outbox and retries). |
+| server -> client | `GET /events?token=<login token>&lastSeq=12` | Long-lived response, `Content-Type: text/event-stream`. Opening it is the **join** (an invalid token gets a plain `401` and no stream; `EventSource` cannot set headers, so the token travels in the URL). The first event is `history` (messages after `lastSeq`), then live `chat`, `system`, `users`, `receipt`, `typing`, `reaction` ... events (the same server -> client types as Protocol 1). Each chat event is `id: <seq>` + `data: <json>`. A `ping` event every 5 s keeps the link alive. The URL also carries `sid`, a random id for this stream. |
+| client -> server | `POST /send` header `Authorization: Bearer <token>`, header `X-Stream-Id: <sid>`, body `{type, id, text, to, group, replyTo}` | One HTTP request per message (`type` is `chat`, the default, or `group_create` with `name` + `members`; also `ping`, `delivered`, `read`, `typing`, `react` with the same fields as in Protocol 1, answered `200 {type:'ok'}` or `pong`). The sender is the owner of the token; a `user` field in the body is ignored, so nobody can post as someone else. `401` = not logged in. The **response is the ACK**: `200 {type:'ack', id, seq}`, or `422 {type:'nack', id, reason}` for a message that is refused for good, or `503` when the sender has no open stream (the client keeps the message in its outbox and retries). |
 
 Reconnect, outbox, duplicate detection (`sender` + `id`) and the 2 s retry work exactly as in Protocol 1.
 Switching protocols keeps the old connection open until the new one has received its history, so
@@ -137,7 +149,7 @@ no "left/joined" notice appears and no message is missed (`lastSeq` carries over
 | Channels | one two-way connection | two: a stream down, a separate HTTP request per message up |
 | Upstream cost | one small frame | a full HTTP request + response (headers) per message |
 | ACK | separate `ack` frame on the same connection | the HTTP response |
-| Dead-link detection | server ping/pong + client ping | server keep-alive events; client treats 25 s of silence as dead |
+| Dead-link detection | server ping/pong + client ping | server keep-alive events down; the client POSTs `{type:'ping'}` every 4 s and the server closes a stream silent for 9 s; client treats 12 s of silence as dead |
 | Reconnect | our code (2 s) | our code (2 s); EventSource could also resume with `Last-Event-ID`, which the server honours |
 | Data | text or binary | text only (downstream) |
 | Works through | needs the `Upgrade` handshake | ordinary HTTP, friendlier to proxies |
