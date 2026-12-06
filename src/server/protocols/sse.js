@@ -3,11 +3,11 @@
 //                                      Opening it is the "join"; history arrives first. (The browser's
 //                                      EventSource cannot set headers, so the login token goes in the URL.)
 //                                      `sid` is a random id the browser picks for THIS stream (see below).
-//   POST /send   {type,...}            client -> server: a chat message, a group_create, a ping, a receipt
+//   POST /send   {type,...}            client -> server: a chat message, a group_create / group_add / group_remove, a ping, a receipt
 //                                      ("delivered" / "read"), "typing" or "react", as typed JSON.
 //                                      Header `Authorization: Bearer <token>` says who is sending,
 //                                      header `X-Stream-Id: <sid>` says which open stream it belongs to.
-//                                      The HTTP response IS the reply (ACK / NACK / group_created / pong / ok).
+//                                      The HTTP response IS the reply (ACK / NACK / group_created / group_updated / pong / ok).
 // Differences from the WebSocket protocol: two separate channels, strictly request/response upstream,
 // text-only downstream, and the browser's EventSource has no way to send data on the stream.
 //
@@ -97,7 +97,7 @@ setInterval(() => {
   }
 }, cfg.SSE_SWEEP_MS).unref();
 
-// POST /send: one chat message (or ping, group_create, delivered, read, typing, react) per HTTP request
+// POST /send: one chat message (or ping, group_create, group_add, group_remove, delivered, read, typing, react) per HTTP request
 function handleSend(req, res) {
   if (req.method !== 'POST') return reply(res, 405, { error: 'use POST' });
   const name = auth.userForRequest(req);   // identity comes from the token, never from the body
@@ -125,14 +125,15 @@ function handleSend(req, res) {
     if (data.type === 'typing') { core.typing(name, data); return reply(res, 200, { type: 'ok' }); }
     if (data.type === 'react') { core.react(name, data); return reply(res, 200, { type: 'ok' }); }
 
-    // Same typed JSON as the WebSocket frames: 'chat' (default) or 'group_create'
+    // Same typed JSON as the WebSocket frames: 'chat' (default), 'group_create', 'group_add' or 'group_remove'
     let result;
     if (!data.type || data.type === 'chat') result = core.chat(name, data, 'sse');
     else if (data.type === 'group_create') result = core.createGroup(name, data);
+    else if (data.type === 'group_add' || data.type === 'group_remove') result = core.editGroup(name, data);
     else return reply(res, 400, { error: 'unknown type' });
 
     if (!result) return reply(res, 200, { type: 'ignored' });
-    reply(res, result.type === 'ack' || result.type === 'group_created' ? 200 : 422, result);
+    reply(res, ['ack', 'group_created', 'group_updated'].includes(result.type) ? 200 : 422, result);
   });
 }
 

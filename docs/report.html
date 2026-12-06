@@ -66,12 +66,13 @@
   <tr><td><code>join</code> (C→S)</td><td><code>token, lastSeq</code></td><td>First frame: the login token proves who we are; <code>lastSeq</code> = newest message we have.</td></tr>
   <tr><td><code>chat</code> (C→S)</td><td><code>id, text, to | group, replyTo?</code></td><td><code>id</code> for ACK + dedupe; <code>to</code> = user, <code>group</code> = group id, neither = General; <code>replyTo</code> = quoted <code>seq</code> (same chat only).</td></tr>
   <tr><td><code>group_create</code> (C→S)</td><td><code>name, members[]</code></td><td>Create a group; creator added automatically; members must be accounts.</td></tr>
+  <tr><td><code>group_add</code> / <code>group_remove</code> (C→S)</td><td><code>group, members[]</code> / <code>member</code></td><td>Creator only: add people (they see messages from then on) or remove someone (loses the group).</td></tr>
   <tr><td><code>delivered</code> / <code>read</code> (C→S)</td><td><code>upTo</code> / <code>chat, upTo</code></td><td>My app holds all messages up to <code>upTo</code> / I have seen this chat up to <code>upTo</code> (ticks).</td></tr>
   <tr><td><code>typing</code> / <code>react</code> (C→S)</td><td><code>chat, on</code> / <code>seq, emoji</code></td><td>Typing is relayed, never stored. One reaction per person per message; same emoji again removes it.</td></tr>
   <tr><td><code>history</code> (S→C)</td><td><code>messages[]</code></td><td>Everything with <code>seq &gt; lastSeq</code> this user may see; sent once after <code>join</code>.</td></tr>
-  <tr><td><code>chat</code> / <code>system</code> (S→C)</td><td><code>seq, id, from, to, group, text, ts, reply?</code></td><td>A message (<code>from</code> set by the server); <code>system</code> = "X joined/left", "X created the group".</td></tr>
+  <tr><td><code>chat</code> / <code>system</code> (S→C)</td><td><code>seq, id, from, to, group, text, ts, reply?</code></td><td>A message (<code>from</code> set by the server); <code>system</code> = "X joined/left", "X created/added/removed".</td></tr>
   <tr><td><code>ack</code> / <code>nack</code> (S→C)</td><td><code>id, seq</code> / <code>id, reason</code></td><td>Stored: drop it from the outbox / refused for good (empty, unknown recipient, not a member): do not retry.</td></tr>
-  <tr><td><code>users</code>, <code>groups</code>, <code>group_created</code>, <code>group_error</code></td><td>lists / <code>group</code> / <code>reason</code></td><td>Presence (online, devices, last seen); only the groups this user is in; group-creation reply.</td></tr>
+  <tr><td><code>users</code>, <code>groups</code>, <code>group_created</code>, <code>group_updated</code>, <code>group_error</code></td><td>lists / <code>group</code> / <code>reason</code></td><td>Presence (online, devices, last seen); only the groups this user is in (with creator and join points); replies to create/add/remove.</td></tr>
   <tr><td><code>receipts</code>, <code>receipt</code>, <code>read_cursor</code></td><td><code>delivered{}, read[], mine{}</code> / <code>user, delivered | chat, read</code> / <code>chat, upTo</code></td><td>Tick snapshot on join, then single updates; <code>read_cursor</code> syncs my unread badges across my devices.</td></tr>
   <tr><td><code>reactions</code>, <code>reaction</code>, <code>typing</code></td><td><code>list[]</code> / <code>seq, user, emoji|null</code> / <code>user, chat, on</code></td><td>Reaction snapshot on join, then changes; someone is (not) typing in one of my chats.</td></tr>
   <tr><td><code>auth_error</code>, <code>ping</code> / <code>pong</code></td><td><code>reason</code> / –</td><td>Invalid token: back to login. Application heartbeat.</td></tr>
@@ -82,7 +83,7 @@
 <h3>Protocol 2: HTTP POST + Server-Sent Events (server/protocols/sse.js)</h3>
 <ul>
   <li><b>Down:</b> <code>GET /events?token=..&amp;lastSeq=..&amp;sid=..</code> keeps an HTTP response open (<code>text/event-stream</code>); opening it is the join. Same server→client JSON types as Protocol 1; each chat event is <code>id: &lt;seq&gt;</code> + <code>data: &lt;json&gt;</code>; a keep-alive event every 5 s. <code>sid</code> = random id of this stream.</li>
-  <li><b>Up:</b> one <code>POST /send</code> per message, headers <code>Authorization: Bearer &lt;token&gt;</code> and <code>X-Stream-Id: &lt;sid&gt;</code>, body = the same JSON as Protocol 1 (<code>chat</code>, <code>group_create</code>, <code>delivered</code>, <code>read</code>, <code>typing</code>, <code>react</code>, <code>ping</code>). <b>The HTTP response is the ACK:</b> 200 ack, 422 nack, 503 = no open stream (keep in outbox, retry).</li>
+  <li><b>Up:</b> one <code>POST /send</code> per message, headers <code>Authorization: Bearer &lt;token&gt;</code> and <code>X-Stream-Id: &lt;sid&gt;</code>, body = the same JSON as Protocol 1 (<code>chat</code>, <code>group_create/add/remove</code>, <code>delivered</code>, <code>read</code>, <code>typing</code>, <code>react</code>, <code>ping</code>). <b>The HTTP response is the ACK:</b> 200 ack, 422 nack, 503 = no open stream (keep in outbox, retry).</li>
   <li>The user switches protocol from a menu at runtime; the old connection stays open until the new one has its history, so nothing is missed.</li>
 </ul>
 <table>
@@ -103,9 +104,9 @@
 </ul>
 <h3>Feature 2: group chat (server/chat/groups.js)</h3>
 <ul>
-  <li><b>What:</b> any user creates a named group (ids g1, g2.., max 30 members) with its own chat log; groups and members are stored in the database.</li>
-  <li><b>How:</b> group messages use a separate <code>group</code> field (never confused with a username). <b>One stored copy per group message</b>, filtered per member: <code>canSee()</code> for live delivery and the same rule in SQL for history; non-members get <code>nack</code>. Offline members catch up through the normal <code>lastSeq</code> sync, each message exactly once.</li>
-  <li><b>Known limits:</b> members are fixed at creation (no add/remove/leave).</li>
+  <li><b>What:</b> any user creates a named group (ids g1, g2.., max 30 members) with its own chat log; the creator can add or remove members later; groups and members are stored in the database.</li>
+  <li><b>How:</b> group messages use a separate <code>group</code> field (never confused with a username). <b>One stored copy per group message</b>, filtered per member: <code>canSee()</code> for live delivery and the same rule in SQL for history; non-members get <code>nack</code>. Offline members catch up through the normal <code>lastSeq</code> sync, each message exactly once. Each member row stores <code>joined_seq</code>: someone added later sees only messages with <code>seq ≥ joined_seq</code> (live, history and reactions use the same check); someone removed loses the group at once, and the server, not the app, enforces that only the creator edits members.</li>
+  <li><b>Known limits:</b> members cannot leave on their own, and the creator role cannot be handed over.</li>
 </ul>
 
 <h2>6. Server real-time metrics (/stats)</h2>
@@ -133,7 +134,7 @@
 <ul>
   <li><b>Additional-feature comparison (group vs General):</b> the membership check adds well under 0.1 ms per message, so server-side access control is practically free; latency rises with the number of receivers, not with the chat type.</li>
   <li><b>Scalability:</b> going from 2 to 20 clients (10x more deliveries) raises WebSocket latency only about 15%.</li>
-  <li><b>Correctness testing:</b> <code>node test/smoke.js</code> runs 57 end-to-end checks (accounts, both protocols, privacy, groups, offline sync, duplicates, special characters, metrics, restart persistence) and <code>node test/receipts.js</code> 32 more (ticks, typing, replies, reactions); all pass.</li>
+  <li><b>Correctness testing:</b> <code>node test/smoke.js</code> runs 75 end-to-end checks (accounts, both protocols, privacy, groups and member changes, offline sync, duplicates, special characters, metrics, restart persistence) and <code>node test/receipts.js</code> 32 more (ticks, typing, replies, reactions); all pass.</li>
 </ul>
 
 </body>

@@ -66,6 +66,21 @@
     </form>
   </div>
 
+  <!-- Group members popup (opened from the chat header of a group; only the creator can change it) -->
+  <div class="overlay hidden" id="membersOverlay">
+    <form class="card" id="membersForm">
+      <h2 id="membersTitle">Members</h2>
+      <div class="pick-list" id="membersList"></div>
+      <div id="membersAddPart">
+        <p>Add people (they will see the group's messages from now on):</p>
+        <div class="pick-list" id="membersAdd"></div>
+      </div>
+      <div class="form-error" id="membersError"></div>
+      <button class="primary" id="membersAddBtn" type="submit">Add to group</button>
+      <button class="link" id="membersCloseBtn" type="button">Close</button>
+    </form>
+  </div>
+
   <!-- Banner for a new message in a chat you are not looking at (tap it to open that chat) -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
@@ -129,6 +144,9 @@
           <h1 id="chatTitle">General</h1>
           <div class="chat-sub" id="chatSub">Everyone</div>
         </div>
+        <button class="icon-btn hidden" id="groupInfoBtn" type="button" title="Group members" aria-label="Group members">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c0-3.2 2.7-5.2 6-5.2s6 2 6 5.2"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14c2.6.2 4.5 1.9 4.5 4.5"/></svg>
+        </button>
       </header>
       <div class="net-bar" id="netBar">Reconnecting...</div>
       <div class="log-wrap">

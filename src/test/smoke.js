@@ -259,6 +259,62 @@ function splitPost(token, obj, cutAfter) {
   check('the server keeps working after the oversize body', r.status === 200);
   alive.close(); watcher.ws.close();
 
+  console.log('Groups: the creator adds and removes members (both protocols)');
+  const GA = await wsClient(ann.token, 0), GB = await wsClient(bob2.token, 0), GC = await wsClient(cy.token, 0);
+  GA.send({ type: 'group_create', name: 'Crew', members: ['Bob'] });
+  await sleep(200);
+  const crew = GA.of('group_created').pop().group;
+  check('a new group says who created it', crew.createdBy === 'Ann' && crew.members.join() === 'Ann,Bob');
+  GA.send({ type: 'chat', id: 'crew1', text: 'before cy', group: crew.id });
+  await sleep(150);
+  GB.send({ type: 'group_add', group: crew.id, members: ['Cy'] });
+  await sleep(150);
+  check('a member who is not the creator cannot add people', GB.of('group_error').some(m => /only the creator/.test(m.reason)));
+  GC.send({ type: 'group_remove', group: crew.id, member: 'Bob' });
+  await sleep(150);
+  check('a non-member is told the group does not exist', GC.of('group_error').some(m => m.reason === 'no such group'));
+  GA.send({ type: 'group_add', group: crew.id, members: ['Ghost'] });
+  await sleep(150);
+  check('adding someone without an account is refused', GA.of('group_error').some(m => m.reason === 'unknown user: Ghost'));
+  GA.send({ type: 'group_add', group: crew.id, members: ['cy'] });
+  await sleep(200);
+  const upd = GA.of('group_updated').pop();
+  check('the creator adds Cy (any spelling) over WebSocket', upd && upd.group.members.join() === 'Ann,Bob,Cy' && upd.group.joined.Cy > 0);
+  check('Cy receives the group in a new group list', GC.of('groups').some(m => m.groups.some(g => g.id === crew.id)));
+  check('Cy sees the "added" line live', GC.of('system').some(m => m.text === 'Ann added Cy' && m.group === crew.id));
+  GA.send({ type: 'chat', id: 'crew2', text: 'after cy', group: crew.id });
+  await sleep(150);
+  check('Cy gets new group messages live', GC.of('chat').some(m => m.text === 'after cy'));
+  const cyNew = await wsClient(cy.token, 0);   // Cy on a fresh device: the full history Cy may see
+  const cyHist = cyNew.of('history')[0].messages.filter(m => m.group === crew.id).map(m => m.text);
+  check('an added member gets only the messages from when they joined', cyHist.includes('after cy') && cyHist.includes('Ann added Cy') && !cyHist.includes('before cy'), cyHist.join(' | '));
+  const oldSeq = GA.of('ack').find(m => m.id === 'crew1').seq;
+  GC.send({ type: 'react', seq: oldSeq, emoji: '👍' });
+  await sleep(150);
+  check('an added member cannot react to an older message', !GA.of('reaction').some(m => m.seq === oldSeq));
+  GC.send({ type: 'chat', id: 'cy-crew', text: 'hi crew', group: crew.id });
+  await sleep(150);
+  check('an added member can post in the group', GC.of('ack').some(m => m.id === 'cy-crew') && GB.of('chat').some(m => m.text === 'hi crew'));
+  r = await post('/send', { type: 'group_remove', group: crew.id, member: 'Ann' }, ann.token);
+  check('the creator cannot be removed (422 over HTTP)', r.status === 422 && /creator cannot/.test((await r.json()).reason));
+  r = await post('/send', { type: 'group_remove', group: crew.id, member: 'Ann' }, cy.token);
+  check('a member who is not the creator cannot remove people (422)', r.status === 422 && /only the creator/.test((await r.json()).reason));
+  r = await post('/send', { type: 'group_remove', group: crew.id, member: 'bob' }, ann.token);
+  const removed = await r.json();
+  check('the creator removes Bob over HTTP POST (200 + group_updated)', r.status === 200 && removed.type === 'group_updated' && removed.group.members.join() === 'Ann,Cy');
+  await sleep(150);
+  check('Bob is told live, then gets a group list without it', GB.of('system').some(m => m.text === 'Ann removed Bob')
+    && !GB.of('groups').pop().groups.some(g => g.id === crew.id));
+  GA.send({ type: 'chat', id: 'crew3', text: 'after bob', group: crew.id });
+  GB.send({ type: 'chat', id: 'bob-crew', text: 'let me back', group: crew.id });
+  await sleep(150);
+  check('a removed member no longer receives the group', !GB.of('chat').some(m => m.text === 'after bob') && GC.of('chat').some(m => m.text === 'after bob'));
+  check('a removed member cannot post to it (nack)', GB.of('nack').some(m => m.id === 'bob-crew'));
+  const bobNew = await wsClient(bob2.token, 0);
+  check('a removed member gets none of its history', !bobNew.of('history')[0].messages.some(m => m.group === crew.id)
+    && !bobNew.of('groups')[0].groups.some(g => g.id === crew.id));
+  GA.ws.close(); GB.ws.close(); GC.ws.close(); cyNew.ws.close(); bobNew.ws.close();
+
   B3.ws.close(); C3.ws.close();
   await stopServer();
   for (const ext of ['', '-wal', '-shm']) try { fs.unlinkSync(DB + ext); } catch {}

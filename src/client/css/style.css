@@ -711,6 +711,11 @@ input[type="text"]:focus, input[type="password"]:focus { border-color: var(--acc
 [data-theme="minecraft"] .pick-list { border-radius: 0; }
 .pick-list label { display: flex; align-items: center; gap: 8px; padding: 4px; cursor: pointer; }
 .pick-list .none { color: var(--muted); font-size: 0.85em; padding: 4px; }
+.icon-btn.hidden { display: none; }
+.member-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px; }
+.member-row .tag { color: var(--muted); font-size: 0.85em; }
+#membersAddPart { display: flex; flex-direction: column; gap: 8px; }
+#membersAddPart.hidden, #membersAddBtn.hidden { display: none; }
 .form-error { color: #ef4444; font-size: 0.85em; min-height: 1.2em; }
 [data-theme="minecraft"] .form-error { color: #ff5555; }
 #authForm input { flex: none; }   /* inputs grow in the message bar; in the card they keep their height */

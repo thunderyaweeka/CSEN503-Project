@@ -332,7 +332,53 @@ function createGroup(username, data) {
   });
   // A first line in the group's own chat log (offline members get it in their history)
   storeAndDeliver('system', `${username} created the group "${name}"`, null, null, null, group.id);
-  return { type: 'group_created', group: { id: group.id, name: group.name, members: [...group.members] } };
+  return { type: 'group_created', group: groups.get(group.id) };
+}
+
+// The group's creator adds or removes people:
+//   { type: 'group_add',    group: 'g3', members: ['Cy', ...] }
+//   { type: 'group_remove', group: 'g3', member: 'Bob' }
+// Someone added sees the group's messages from that moment on (not the older ones); someone removed loses the
+// group and its messages. Returns {type:'group_updated', group} or {type:'group_error', reason} for the creator.
+function editGroup(username, data) {
+  const error = (reason) => ({ type: 'group_error', reason });
+  if (!username) return error('not joined');
+  const group = groups.get(String(data.group || ''));
+  // A non-member is told the same as for a group that does not exist: it does not learn which groups exist
+  if (!group || !group.members.includes(username)) return error('no such group');
+  if (group.createdBy !== username) return error('only the creator of the group can change its members');
+  const before = group.members;
+  // Everyone who was or is in the group gets their new group list (a removed person: without it)
+  const sendLists = () => {
+    const now = groups.get(group.id).members;
+    clients.forEach(c => {
+      if (c.readyState === c.OPEN && c.synced && (before.includes(c.username) || now.includes(c.username))) sendGroups(c);
+    });
+  };
+
+  if (data.type === 'group_add') {
+    const typed = [...new Set((Array.isArray(data.members) ? data.members : []).map(m => String(m).trim()))].filter(Boolean);
+    const stranger = typed.find(m => !users.has(m));
+    if (stranger) return error('unknown user: ' + stranger);
+    const added = [...new Set(typed.map(m => users.canonical(m)))].filter(m => !before.includes(m));
+    if (added.length === 0) return error('pick someone who is not in the group yet');
+    if (before.length + added.length > groups.MAX_MEMBERS) return error('too many members');
+    groups.addMembers(group.id, added);
+    console.log(`${username} added ${added.join(', ')} to group ${group.id}`);
+    sendLists();   // first, so the new members' apps know the group before its first message arrives
+    // Stored AFTER the add, so the new members see this line: it is the first message of the group they get
+    storeAndDeliver('system', `${username} added ${added.join(', ')}`, null, null, null, group.id);
+  } else {
+    const who = users.canonical(String(data.member || '').trim());
+    if (!who || !before.includes(who)) return error('that person is not in the group');
+    if (who === username) return error('the creator cannot be removed');
+    // Stored BEFORE the removal, so the removed person's open app still shows why the group disappears
+    storeAndDeliver('system', `${username} removed ${who}`, null, null, null, group.id);
+    groups.removeMember(group.id, who);
+    console.log(`${username} removed ${who} from group ${group.id}`);
+    sendLists();
+  }
+  return { type: 'group_updated', group: groups.get(group.id) };
 }
 
 // A client went away
@@ -349,4 +395,4 @@ function removeClient(client) {
   broadcastUsers();
 }
 
-module.exports = { clients, sendTo, addClient, connectionList, join, chat, createGroup, receipt, typing, react, removeClient };
+module.exports = { clients, sendTo, addClient, connectionList, join, chat, createGroup, editGroup, receipt, typing, react, removeClient };

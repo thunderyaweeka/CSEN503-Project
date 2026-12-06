@@ -19,7 +19,7 @@ Design document (3 pages): [`docs/Yapp_Design_Report.pdf`](docs/Yapp_Design_Repo
 3. Find the laptop's IPv4 address (`ipconfig` on Windows, `ip a` on Linux, System Settings on macOS), e.g. `192.168.1.20`. On every phone connected to the **same Wi-Fi / hotspot**, open `http://192.168.1.20:3000`. Allow Node through the laptop's firewall if asked.
 4. The first time, tap **Register** and pick a username + password; afterwards just log in (any device, same account, same history).
 5. Live server metrics: `http://192.168.1.20:3000/stats` (also linked in the chat's side panel).
-6. Optional, from `src`: `node test/smoke.js` runs 57 end-to-end checks (~10 s); `node test/receipts.js` runs 32 checks of the ticks, typing, replies and reactions; `node test/perf.js` runs the performance test (WebSocket vs HTTP + SSE, group vs General; ~30 s).
+6. Optional, from `src`: `node test/smoke.js` runs 75 end-to-end checks (~10 s); `node test/receipts.js` runs 32 checks of the ticks, typing, replies and reactions; `node test/perf.js` runs the performance test (WebSocket vs HTTP + SSE, group vs General; ~30 s).
 
 The database is created on the first start as `src/data/chat.db` (ignored by git). To start completely fresh, stop the server and delete the `src/data` folder.
 
@@ -80,6 +80,8 @@ Messages are stored with a global sequence number `seq`, which is what makes rec
 | `join` | `token`, `lastSeq`                | First frame on every connection. The login `token` (from `/login`) says who we are, the last `seq` we have says what we missed. The server answers with the messages we missed, or with `auth_error` and closes the socket if the token is not valid. |
 | `chat` | `id`, `text`, `to` / `group`, `replyTo`? | Send a message. `id` is unique per sender (used for ACK and duplicate detection). General: `to` and `group` empty. Private chat: `to` = username. Group chat: `group` = group id. `replyTo` = `seq` of the message being answered (must be in the same chat). Text is kept exactly as typed (spaces, tabs and blank lines included; an all-blank message is refused) and cut at 2000 characters. |
 | `group_create` | `name`, `members[]`       | Create a group. The creator is added automatically; every member must be a known user. |
+| `group_add` | `group`, `members[]`         | Creator only: add people to a group. They see its messages from that moment on, not the older ones. |
+| `group_remove` | `group`, `member`         | Creator only: remove someone (not the creator). They lose the group and its messages. |
 | `delivered` | `upTo`                       | "My app holds every message up to this `seq`" (the senders get the 2nd tick). |
 | `read` | `chat`, `upTo`                    | "I have looked at this chat up to this `seq`" (the senders' ticks turn blue). `chat` = `general`, a username or `group:<id>`. |
 | `typing` | `chat`, `on`                    | I started / stopped typing in this chat. Relayed to the people in that chat, never stored; at most about one per second per user. |
@@ -98,11 +100,12 @@ Messages are stored with a global sequence number `seq`, which is what makes rec
 | `reactions` | `list[]` (`seq`, `user`, `emoji`)        | Snapshot sent on join, before `history`: the reactions on messages I can see. |
 | `reaction` | `seq`, `user`, `emoji` (or `null`)        | Someone added, changed or removed a reaction. |
 | `typing`  | `user`, `chat`, `on`                        | Someone is (not) typing in a chat I am in. |
-| `system`  | `seq`, `group`?, `text`, `ts`               | "X joined" / "X left" notices (General), or "X created the group" (inside that group's log, with `group`). |
+| `system`  | `seq`, `group`?, `text`, `ts`               | "X joined" / "X left" notices (General), or "X created the group" / "X added Y" / "X removed Y" (inside that group's log, with `group`). |
 | `users`   | `users[]` (`name`, `online`, `devices`, `lastSeen`) | Presence list, sent whenever someone connects or disconnects. |
-| `groups`  | `groups[]` (`id`, `name`, `members[]`)      | The groups **this user** belongs to (never anyone else's). Sent on join, before `history`, and whenever a group is created. |
+| `groups`  | `groups[]` (`id`, `name`, `createdBy`, `members[]`, `joined`) | The groups **this user** belongs to (never anyone else's). Sent on join, before `history`, and whenever a group they are or were in is created or changed. `joined` = the `seq` from which a later-added member sees the group (so they do not hold back the ticks of older messages). |
 | `group_created` | `group`                               | Reply to the creator of a group. |
-| `group_error`   | `reason`                              | A group could not be created (no name, unknown member, ...). |
+| `group_updated` | `group`                               | Reply to the creator after `group_add` / `group_remove`. |
+| `group_error`   | `reason`                              | A group could not be created or changed (no name, unknown member, not the creator, ...). |
 | `auth_error` | `reason`                                 | The `join` token was not valid. The client forgets its saved login and shows the login screen. |
 | `ack`     | `id`, `seq`                                 | The message with this `id` is stored; the client removes it from its outbox. Re-sent if the same `id` arrives again. |
 | `nack`    | `id`, `reason`                              | The message was refused for good (empty, unknown recipient, not joined); the client must not retry it. |
@@ -115,14 +118,15 @@ Messages are stored with a global sequence number `seq`, which is what makes rec
 4. **Dead links:** the server pings every 5 s and closes clients that did not answer the previous ping (so a phone that vanished, e.g. airplane mode, is dropped within 5-10 s); the client pings every 4 s and closes the connection if the server is silent for 12 s. Both sides then reconnect/clean up. When the phone's network comes back (the browser's `online` event), the client reconnects at once instead of waiting for the timeout.
 
 ### Privacy
-`canSee(msg, name)` on the server (and the same rule written as SQL in `db.missedFor` for the history): General messages go to everyone; private messages only to the sender and the recipient (all their devices); group messages only to the group's members (`groups.isMember`). It is applied to live delivery and to the history sent on reconnect, so people only ever see groups they belong to. A client cannot post into a group it is not in: the server answers `nack: not a member of that group`.
+`canSee(msg, name)` on the server (and the same rule written as SQL in `db.missedFor` for the history): General messages go to everyone; private messages only to the sender and the recipient (all their devices); group messages only to the group's members (`groups.isMember`), and to someone added later only from the moment they were added. It is applied to live delivery and to the history sent on reconnect, so people only ever see groups they belong to. A client cannot post into a group it is not in: the server answers `nack: not a member of that group`.
 
 ### Group chat
-- A group has an id (`g1`, `g2`, ...), a name (max 30 characters) and a member list (max 30). Members are fixed at creation.
+- A group has an id (`g1`, `g2`, ...), a name (max 30 characters), a creator and a member list (max 30).
+- Only the creator can add or remove members (the group header's members button; the server checks the creator rule itself). Someone added sees the group's messages from that moment on, not the older ones (each member row stores a `joined_seq`); someone removed loses the group and its whole log at once, on every device. The creator cannot be removed.
 - Group messages use a separate `group` field instead of reusing `to`, so a group id can never be confused with a username.
 - Each group has its own chat log: the client files messages under the key `group:<id>`, with its own unread counter, header and "New group" dialog.
 - Offline members receive the group's messages through the normal `lastSeq` history when they reconnect.
-- Both protocols can create groups and send group messages (see Protocol 2: `POST /send` carries `group_create`).
+- Both protocols can create and change groups and send group messages (see Protocol 2: `POST /send` carries `group_create`, `group_add`, `group_remove`).
 
 ### Where it sits in the stack
 Application: our JSON messages -> WebSocket frames (after an HTTP `Upgrade` handshake on port 3000) -> TCP -> IP -> Wi-Fi.
@@ -136,7 +140,7 @@ The user switches protocol with the dropdown in the header (WebSocket / HTTP + S
 | Direction | Request | What it does |
 |-----------|---------|--------------|
 | server -> client | `GET /events?token=<login token>&lastSeq=12` | Long-lived response, `Content-Type: text/event-stream`. Opening it is the **join** (an invalid token gets a plain `401` and no stream; `EventSource` cannot set headers, so the token travels in the URL). The first event is `history` (messages after `lastSeq`), then live `chat`, `system`, `users`, `receipt`, `typing`, `reaction` ... events (the same server -> client types as Protocol 1). Each chat event is `id: <seq>` + `data: <json>`. A `ping` event every 5 s keeps the link alive. The URL also carries `sid`, a random id for this stream. |
-| client -> server | `POST /send` header `Authorization: Bearer <token>`, header `X-Stream-Id: <sid>`, body `{type, id, text, to, group, replyTo}` | One HTTP request per message (`type` is `chat`, the default, or `group_create` with `name` + `members`; also `ping`, `delivered`, `read`, `typing`, `react` with the same fields as in Protocol 1, answered `200 {type:'ok'}` or `pong`). The sender is the owner of the token; a `user` field in the body is ignored, so nobody can post as someone else. `401` = not logged in. The **response is the ACK**: `200 {type:'ack', id, seq}`, or `422 {type:'nack', id, reason}` for a message that is refused for good, or `503` when the sender has no open stream (the client keeps the message in its outbox and retries). |
+| client -> server | `POST /send` header `Authorization: Bearer <token>`, header `X-Stream-Id: <sid>`, body `{type, id, text, to, group, replyTo}` | One HTTP request per message (`type` is `chat`, the default, or `group_create` / `group_add` / `group_remove`; also `ping`, `delivered`, `read`, `typing`, `react` with the same fields as in Protocol 1, answered `200 {type:'ok'}` or `pong`). The sender is the owner of the token; a `user` field in the body is ignored, so nobody can post as someone else. `401` = not logged in. The **response is the ACK**: `200 {type:'ack', id, seq}`, or `422 {type:'nack', id, reason}` for a message that is refused for good, or `503` when the sender has no open stream (the client keeps the message in its outbox and retries). |
 
 Reconnect, outbox, duplicate detection (`sender` + `id`) and the 2 s retry work exactly as in Protocol 1.
 Switching protocols keeps the old connection open until the new one has received its history, so
@@ -163,7 +167,7 @@ These differences are the basis for the performance comparison (latency per mess
 
 ### Design
 - **Storage:** SQLite through Node's built-in `node:sqlite` (no extra install). One file, `src/data/chat.db`, WAL mode. `db.js` is the only file that contains SQL; everything else calls its functions.
-- **Tables:** `users` (name, salt, hash, last_seen), `sessions` (token hash, user), `messages` (`seq` AUTOINCREMENT, type, from, to, group, text, ts, client id), `groups`, `group_members`.
+- **Tables:** `users` (name, salt, hash, last_seen), `sessions` (token hash, user), `messages` (`seq` AUTOINCREMENT, type, from, to, group, text, ts, client id), `groups` (with `created_by`), `group_members` (with `joined_seq`).
 - **Passwords:** never stored. We keep `scrypt(password, random 16-byte salt)`; login recomputes it and compares in constant time (`timingSafeEqual`). Same error text for "unknown name" and "wrong password".
 - **Login flow:** `POST /register` or `POST /login` -> the server returns a random 256-bit **token** -> the browser keeps it in `localStorage`. Only `sha256(token)` is stored on the server, so a leaked database file contains no usable tokens. Tokens expire after 30 days; `POST /logout` deletes one.
 - **Every connection proves who it is with the token:** WebSocket `join` frame, `GET /events?token=`, `POST /send` header. The server takes `from` from the token and ignores any name sent by the client.
@@ -179,7 +183,7 @@ These differences are the basis for the performance comparison (latency per mess
 
 ## Additional feature 2: group chat
 
-**What it does:** any user can create a named group and pick its members; the group has its own chat log, unread counter and header. Details are in the "Group chat" section above (separate `group` field, membership checked by the server in `canSee` and in the history query, offline members get group messages through `lastSeq`). Groups and members are stored in the database and survive restarts.
+**What it does:** any user can create a named group and pick its members, and the creator can add or remove members later; the group has its own chat log, unread counter and header. Details are in the "Group chat" section above (separate `group` field, membership checked by the server in `canSee` and in the history query, offline members get group messages through `lastSeq`). Groups and members are stored in the database and survive restarts.
 
 ## Server real-time metrics (`server/metrics/stats.js`, page `/stats`)
 

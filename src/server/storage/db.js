@@ -46,6 +46,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS group_members (
     group_num  INTEGER NOT NULL,
     user       TEXT NOT NULL,
+    joined_seq INTEGER NOT NULL DEFAULT 0,        -- sees the group's messages from this seq on (0 = from the start)
     PRIMARY KEY (group_num, user)
   );
   -- Receipts (the ticks): two numbers per person that only ever go up.
@@ -71,14 +72,20 @@ db.exec(`
 if (!db.prepare('PRAGMA table_info(messages)').all().some(c => c.name === 'reply_to')) {
   db.exec('ALTER TABLE messages ADD COLUMN reply_to INTEGER');
 }
+// Same for a file from before members could be added later: existing members keep 0 (they see everything).
+if (!db.prepare('PRAGMA table_info(group_members)').all().some(c => c.name === 'joined_seq')) {
+  db.exec('ALTER TABLE group_members ADD COLUMN joined_seq INTEGER NOT NULL DEFAULT 0');
+}
 
 // Prepared statements: the SQL is parsed once, and values are passed separately from the SQL text,
 // which is what makes SQL injection impossible (a message containing "'; DROP TABLE" is just text).
 // Who may see a message (the same rule as canSee() in messages.js, written as SQL): General and my private
-// chats, plus the groups I am in. Used for history and for the reactions snapshot.
+// chats, plus the groups I am in, from the moment I was added. Used for history and for the reactions snapshot.
+const IN_GROUP = (seq, me) => `EXISTS (SELECT 1 FROM group_members gm
+          WHERE 'g' || gm.group_num = m.group_id AND gm.user = ${me} AND ${seq} >= gm.joined_seq)`;
 const VISIBLE = `(
        (m.group_id IS NULL AND (m.to_user IS NULL OR m.from_user = @me OR m.to_user = @me))
-    OR (m.group_id IS NOT NULL AND m.group_id IN (SELECT 'g' || group_num FROM group_members WHERE user = @me))
+    OR (m.group_id IS NOT NULL AND ${IN_GROUP('m.seq', '@me')})
 )`;
 const q = {
   addUser:      db.prepare('INSERT INTO users (name, salt, hash, created_at) VALUES (?, ?, ?, ?)'),
@@ -105,16 +112,18 @@ const q = {
   maxSeq:       db.prepare('SELECT COALESCE(MAX(seq), 0) AS n FROM messages'),
   // Who sent the chat messages in (lo, hi] that `user` was meant to receive? (private to them, or in their groups)
   sendersTo:    db.prepare(`
-    SELECT DISTINCT from_user FROM messages
-     WHERE type = 'chat' AND seq > ? AND seq <= ? AND from_user IS NOT NULL AND from_user != ?
-       AND ( (group_id IS NULL AND to_user = ?)
-          OR (group_id IS NOT NULL AND group_id IN (SELECT 'g' || group_num FROM group_members WHERE user = ?)) )`),
+    SELECT DISTINCT from_user FROM messages m
+     WHERE type = 'chat' AND seq > @lo AND seq <= @hi AND from_user IS NOT NULL AND from_user != @me
+       AND ( (group_id IS NULL AND to_user = @me)
+          OR (group_id IS NOT NULL AND ${IN_GROUP('m.seq', '@me')}) )`),
   addGroup:     db.prepare('INSERT INTO groups (name, created_by, ts) VALUES (?, ?, ?)'),
-  addMember:    db.prepare('INSERT INTO group_members (group_num, user) VALUES (?, ?)'),
-  isMember:     db.prepare('SELECT 1 AS yes FROM group_members WHERE group_num = ? AND user = ?'),
-  groupsOf:     db.prepare(`SELECT g.num, g.name FROM groups g JOIN group_members m ON m.group_num = g.num
+  addMember:    db.prepare('INSERT INTO group_members (group_num, user, joined_seq) VALUES (?, ?, ?)'),
+  delMember:    db.prepare('DELETE FROM group_members WHERE group_num = ? AND user = ?'),
+  isMember:     db.prepare('SELECT joined_seq FROM group_members WHERE group_num = ? AND user = ?'),
+  getGroup:     db.prepare('SELECT num, name, created_by FROM groups WHERE num = ?'),
+  groupsOf:     db.prepare(`SELECT g.num, g.name, g.created_by FROM groups g JOIN group_members m ON m.group_num = g.num
                             WHERE m.user = ? ORDER BY g.num`),
-  membersOf:    db.prepare('SELECT user FROM group_members WHERE group_num = ? ORDER BY rowid'),
+  membersOf:    db.prepare('SELECT user, joined_seq FROM group_members WHERE group_num = ? ORDER BY rowid'),
   getDelivered: db.prepare('SELECT seq FROM deliveries WHERE user = ?'),
   setDelivered: db.prepare('INSERT INTO deliveries (user, seq) VALUES (?, ?) ON CONFLICT(user) DO UPDATE SET seq = MAX(seq, excluded.seq)'),
   allDelivered: db.prepare('SELECT user, seq FROM deliveries'),
@@ -173,7 +182,7 @@ function createGroup(name, creator, others) {
   db.exec('BEGIN');    // the group and ALL its members are saved together, or not at all
   try {
     const num = Number(q.addGroup.run(name, creator, ts).lastInsertRowid);
-    [creator, ...others].forEach(m => q.addMember.run(num, m));
+    [creator, ...others].forEach(m => q.addMember.run(num, m, 0));
     db.exec('COMMIT');
     return { id: 'g' + num, name, members: [creator, ...others], createdBy: creator, ts };
   } catch (err) {
@@ -181,12 +190,34 @@ function createGroup(name, creator, others) {
     throw err;
   }
 }
-function isGroupMember(id, name) { return !!q.isMember.get(groupNum(id), name); }
-function groupsOf(name) {
-  return q.groupsOf.all(name).map(g => ({
-    id: 'g' + g.num, name: g.name, members: q.membersOf.all(g.num).map(r => r.user),
-  }));
+// Is `name` in the group? With a seq: may they see THAT message (were they already in when it was sent)?
+function isGroupMember(id, name, seq) {
+  const r = q.isMember.get(groupNum(id), name);
+  return !!r && (seq === undefined || seq >= r.joined_seq);
 }
+// One group as the protocol sends it. `joined` = when each member was added (0 = from the start),
+// which the app needs so a later member does not hold back the ticks of messages sent before they came.
+function toGroup(g) {
+  const rows = q.membersOf.all(g.num);
+  const joined = {};
+  rows.forEach(r => { if (r.joined_seq) joined[r.user] = r.joined_seq; });
+  return { id: 'g' + g.num, name: g.name, createdBy: g.created_by, members: rows.map(r => r.user), joined };
+}
+function getGroup(id) { const g = q.getGroup.get(groupNum(id)); return g ? toGroup(g) : null; }
+function groupsOf(name) { return q.groupsOf.all(name).map(toGroup); }
+// Add people to an existing group: they see its messages from the NEXT seq on, not the older ones
+function addMembers(id, names) {
+  const from = maxSeq() + 1;
+  db.exec('BEGIN');    // all of them, or none
+  try {
+    names.forEach(n => q.addMember.run(groupNum(id), n, from));
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+function removeMember(id, name) { q.delMember.run(groupNum(id), name); }
 
 // ---------- Receipts: delivered + seen ----------
 // Both kinds only move forward (MAX in the SQL), so a late or repeated report can never undo a tick.
@@ -199,7 +230,7 @@ function setRead(user, chat, seq) { q.setRead.run(user, chat, seq); }
 function readsOf(user) { return q.readsOf.all(user); }                      // [{ chat, seq }] my own seen-positions
 function readsOnChat(chat) { return q.readsOnChat.all(chat); }              // [{ user, seq }] who has seen this chat, and how far
 function groupReadsFor(user) { return q.groupReads.all(user, user); }       // [{ user, chat, seq }] the others' positions in my groups
-function sendersTo(user, lo, hi) { return q.sendersTo.all(lo, hi, user, user, user).map(r => r.from_user); }
+function sendersTo(user, lo, hi) { return q.sendersTo.all({ lo, hi, me: user }).map(r => r.from_user); }
 
 // ---------- Reactions ----------
 function getReaction(seq, user) { const r = q.getReaction.get(seq, user); return r ? r.emoji : null; }
@@ -211,7 +242,7 @@ module.exports = {
   addUser, getUser, canonicalName, listUsers, countUsers, setLastSeen,
   addSession, getSession, deleteSession,
   addMessage, setReplyTo, getMessage, findDuplicate, missedFor, maxSeq,
-  createGroup, isGroupMember, groupsOf,
+  createGroup, isGroupMember, getGroup, groupsOf, addMembers, removeMember,
   hasDelivery, getDelivered, setDelivered, allDelivered, getRead, setRead, readsOf, readsOnChat, groupReadsFor, sendersTo,
   getReaction, setReaction, clearReaction, reactionsFor,
 };

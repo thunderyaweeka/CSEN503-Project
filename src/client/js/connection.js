@@ -83,8 +83,9 @@ function onServerData(raw) {
   else if (data.type === 'reaction') applyReaction(data);
   else if (data.type === 'typing') applyTyping(data);
   else if (data.type === 'users') { users = data.users; renderUsers(); updateHeader(); }
-  else if (data.type === 'groups') { groups = data.groups; renderUsers(); updateHeader(); }
+  else if (data.type === 'groups') onGroups(data.groups);
   else if (data.type === 'group_created') onGroupCreated(data.group);
+  else if (data.type === 'group_updated') onGroupUpdated(data.group);
   else if (data.type === 'group_error') showGroupError(data.reason);
   else if (data.type === 'ack')  confirmSent(data.id);
   else if (data.type === 'nack') failSent(data.id, data.reason);
@@ -246,10 +247,11 @@ function scheduleDeliveredAck() {
   }, 120);
 }
 
-// Ask the server to create a group. Not queued like chat messages: if we are offline the person is told.
-// The answer ('group_created' / 'group_error') comes back through onServerData on either protocol.
-function requestGroup(name, members) {
-  const msg = { type: 'group_create', name, members };
+// Ask the server to create a group, or (creator only) to add / remove members:
+//   { type: 'group_create', name, members }  { type: 'group_add', group, members }  { type: 'group_remove', group, member }
+// Not queued like chat messages: if we are offline the person is told.
+// The answer ('group_created' / 'group_updated' / 'group_error') comes back through onServerData on either protocol.
+function requestGroup(msg) {
   const fail = (reason) => onServerData(JSON.stringify({ type: 'group_error', reason }));
   if (!conn || conn.readyState !== 1) return fail('not connected: try again in a moment');
   if (transport === 'ws') { conn.send(JSON.stringify(msg)); return; }

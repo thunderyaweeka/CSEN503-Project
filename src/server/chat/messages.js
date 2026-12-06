@@ -4,12 +4,12 @@ const db = require('../storage/db');
 const groups = require('./groups');
 
 // Who is allowed to see a message?
-//   group = 'g3'   -> group chat: only the members of that group
+//   group = 'g3'   -> group chat: only the members of that group (someone added later: only messages from then on)
 //   to = null      -> General chat: everyone
 //   to = 'Sara'    -> private chat: only the sender and Sara (on all their devices)
 // (used for LIVE delivery; db.missedFor applies the same rule in SQL for the history)
 function canSee(msg, name) {
-  if (msg.group) return groups.isMember(msg.group, name);
+  if (msg.group) return groups.isMember(msg.group, name, msg.seq);
   return msg.to === null || msg.from === name || msg.to === name;
 }
 

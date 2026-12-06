@@ -215,7 +215,7 @@ document.getElementById('groupForm').addEventListener('submit', (e) => {
   if (members.length === 0) { groupError.textContent = 'Pick at least one other member'; return; }
   groupError.textContent = '';
   groupCreateBtn.disabled = true;   // wait for the server's answer
-  requestGroup(name, members);
+  requestGroup({ type: 'group_create', name, members });
 });
 
 // The server's answers (called from connection.js)
@@ -225,6 +225,124 @@ function onGroupCreated(group) {
   openChat(GROUP_PREFIX + group.id);
 }
 function showGroupError(reason) {
+  if (!membersOverlay.classList.contains('hidden')) {   // the answer to an add / remove
+    membersError.textContent = 'Could not change the group: ' + reason;
+    membersAddBtn.disabled = false;
+    return;
+  }
   groupError.textContent = 'Could not create the group: ' + reason;
   groupCreateBtn.disabled = false;
+}
+
+// A new list of my groups (sent when I join, and whenever a group I am or was in changes)
+function onGroups(list) {
+  groups = list;
+  // A group I was removed from: its chat and messages go away, and if it was open, General opens instead
+  [...chats.keys()].filter(k => isGroupKey(k) && !groupForKey(k)).forEach(k => { chats.delete(k); unread.delete(k); });
+  if (isGroupKey(activeChat) && !groupForKey(activeChat)) {
+    closeMembersDialog();
+    openChat(GENERAL, { stay: true, force: true });
+  }
+  renderUsers();
+  updateHeader();
+  if (!membersOverlay.classList.contains('hidden')) fillMembersDialog();
+}
+
+// ---------- Group members dialog ----------
+// Everyone sees who is in the group; only its creator gets the Remove buttons and the "Add people" list.
+// The server checks the creator rule again: the buttons only being hidden would not be enough.
+const membersOverlay = document.getElementById('membersOverlay');
+const membersList = document.getElementById('membersList');
+const membersAdd = document.getElementById('membersAdd');
+const membersAddPart = document.getElementById('membersAddPart');
+const membersError = document.getElementById('membersError');
+const membersAddBtn = document.getElementById('membersAddBtn');
+
+function fillMembersDialog() {
+  const g = groupForKey(activeChat);
+  if (!g) return closeMembersDialog();
+  const mine = g.createdBy === username;
+  document.getElementById('membersTitle').textContent = `${g.name} · ${g.members.length} members`;
+  membersList.innerHTML = '';
+  g.members.forEach(m => {
+    const row = document.createElement('div');
+    row.className = 'member-row';
+    const who = document.createElement('span');
+    who.textContent = m === username ? 'You' : m;            // textContent: a name is never treated as HTML
+    row.appendChild(who);
+    if (m === g.createdBy) {
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = 'creator';
+      row.appendChild(tag);
+    } else if (mine) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'link';
+      btn.textContent = 'Remove';
+      btn.addEventListener('click', () => {
+        if (!confirm(`Remove ${m} from "${g.name}"?`)) return;
+        membersError.textContent = '';
+        requestGroup({ type: 'group_remove', group: g.id, member: m });
+      });
+      row.appendChild(btn);
+    }
+    membersList.appendChild(row);
+  });
+  membersAddPart.classList.toggle('hidden', !mine);
+  membersAddBtn.classList.toggle('hidden', !mine);
+  membersAddBtn.disabled = false;
+  if (!mine) return;
+  const ticked = new Set([...membersAdd.querySelectorAll('input:checked')].map(b => b.value));
+  const others = users
+    .filter(u => !g.members.includes(u.name))
+    .sort((a, b) => (b.online - a.online) || a.name.localeCompare(b.name));
+  membersAdd.innerHTML = '';
+  if (others.length === 0) {
+    const div = document.createElement('div');
+    div.className = 'none';
+    div.textContent = 'Everyone is already in this group';
+    membersAdd.appendChild(div);
+    membersAddBtn.classList.add('hidden');   // nobody left to add
+  }
+  others.forEach(u => {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = u.name;
+    box.checked = ticked.has(u.name);
+    label.append(box, document.createTextNode(u.name + (u.online ? '' : ' (offline)')));
+    membersAdd.appendChild(label);
+  });
+}
+function openMembersDialog() {
+  if (!groupForKey(activeChat)) return;
+  membersError.textContent = '';
+  membersAdd.innerHTML = '';
+  fillMembersDialog();
+  membersOverlay.classList.remove('hidden');
+}
+function closeMembersDialog() { membersOverlay.classList.add('hidden'); }
+document.getElementById('groupInfoBtn').addEventListener('click', openMembersDialog);
+document.getElementById('membersCloseBtn').addEventListener('click', closeMembersDialog);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMembersDialog(); });
+document.getElementById('membersForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const g = groupForKey(activeChat);
+  const members = [...membersAdd.querySelectorAll('input:checked')].map(b => b.value);
+  if (!g) return;
+  if (members.length === 0) { membersError.textContent = 'Tick at least one person to add'; return; }
+  membersError.textContent = '';
+  membersAddBtn.disabled = true;   // wait for the server's answer
+  requestGroup({ type: 'group_add', group: g.id, members });
+});
+// The server accepted an add / remove (the new 'groups' list has usually arrived already)
+function onGroupUpdated(group) {
+  const i = groups.findIndex(g => g.id === group.id);
+  if (i >= 0) groups[i] = group; else groups.push(group);
+  membersAdd.innerHTML = '';
+  membersError.textContent = '';
+  if (!membersOverlay.classList.contains('hidden')) fillMembersDialog();
+  renderUsers();
+  updateHeader();
 }

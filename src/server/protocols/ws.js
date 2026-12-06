@@ -1,7 +1,7 @@
 // ws.js - Protocol 1: custom JSON over WebSocket.
-// One two-way connection per client. Frames: join, chat, group_create, delivered, read, typing, react, ping
+// One two-way connection per client. Frames: join, chat, group_create, group_add, group_remove, delivered, read, typing, react, ping
 // (client -> server); history, receipts, reactions, receipt, read_cursor, typing, reaction, chat, system, users,
-// groups, ack, nack, group_created, group_error, auth_error, pong (server -> client).
+// groups, ack, nack, group_created, group_updated, group_error, auth_error, pong (server -> client).
 
 const cfg = require('../config');
 const core = require('./protocol');
@@ -35,6 +35,9 @@ function onMessage(socket, raw) {
   }
   else if (data.type === 'group_create') {
     core.sendTo(socket, core.createGroup(socket.username, data));
+  }
+  else if (data.type === 'group_add' || data.type === 'group_remove') {
+    core.sendTo(socket, core.editGroup(socket.username, data));   // only the group's creator may do this
   }
   else if (data.type === 'delivered' || data.type === 'read') {
     core.receipt(socket.username, data);     // the ticks: no reply needed, the sender is told by the core

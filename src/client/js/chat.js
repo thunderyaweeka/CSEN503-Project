@@ -145,13 +145,20 @@ const TICK_SVG = {
 };
 TICK_SVG.read = TICK_SVG.delivered;
 
-function othersIn(key) {
-  if (isGroupKey(key)) { const g = groupForKey(key); return g ? g.members.filter(m => m !== username) : []; }
+// The people a message in this chat was meant for. With a message: in a group, only the members who were
+// already in when it was sent (someone added later never gets the older messages, so they must not hold back its ticks).
+function othersIn(key, msg) {
+  if (isGroupKey(key)) {
+    const g = groupForKey(key);
+    if (!g) return [];
+    const joined = g.joined || {};
+    return g.members.filter(m => m !== username && (!msg || !msg.seq || msg.seq >= (joined[m] || 0)));
+  }
   return key === GENERAL ? [] : [key];
 }
 function statusOf(msg, key) {
   if (!msg.seq) return 'pending';
-  const others = othersIn(key);
+  const others = othersIn(key, msg);
   if (others.length === 0) return 'sent';                         // General has no single receiver
   const reads = peerRead.get(key);
   if (reads && others.every(u => (reads.get(u) || 0) >= msg.seq)) return 'read';
@@ -159,7 +166,7 @@ function statusOf(msg, key) {
   return 'sent';
 }
 function tickTitle(msg, key, status) {
-  const others = othersIn(key);
+  const others = othersIn(key, msg);
   if (isGroupKey(key) && others.length) {
     const reads = peerRead.get(key);
     const seen = others.filter(u => reads && (reads.get(u) || 0) >= msg.seq).length;
@@ -265,6 +272,7 @@ function updateHeader() {
   const title = document.getElementById('chatTitle');
   const sub = document.getElementById('chatSub');
   sub.classList.remove('is-online', 'is-typing');
+  document.getElementById('groupInfoBtn').classList.toggle('hidden', !(isGroupKey(activeChat) && groupForKey(activeChat)));
   if (activeChat === GENERAL) {
     setAvatar(icon, { label: '💬', general: true });
     title.textContent = 'General';
